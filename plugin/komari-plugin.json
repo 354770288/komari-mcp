@@ -1,0 +1,74 @@
+{
+  "name": {
+    "zh_CN": "Komari MCP 服务端授权",
+    "en": "Komari MCP Server Auth"
+  },
+  "short": "komari-mcp",
+  "description": {
+    "zh_CN": "原生 Streamable HTTP MCP 服务端插件：在 Komari 后台统一管理专用令牌、监控查看范围、可操作节点与 3 项操作权限（远程命令/文件读取/文件管理），支持 8 GiB 大文件流式传输与审计日志。",
+    "en": "Native Streamable HTTP MCP plugin for Komari with centralized tokens, monitor visibility, operable node scoping, 3 action permissions (exec/file read/file write), audit logs, and 8 GiB streaming transfer."
+  },
+  "author": "Komari MCP",
+  "version": "4.0.3",
+  "url": "https://github.com/354770288/komari-mcp",
+  "icon": "assets/icon.svg",
+  "komari": ">=1.6.0",
+  "entry": "script.js",
+  "permissions": {
+    "node": true,
+    "allowRoutes": true,
+    "allowSystemRPC": true,
+    "maxHTTPBodyBytes": 33554432,
+    "timeout": 60
+  },
+  "configuration": {
+    "type": "managed",
+    "data": [
+      {
+        "type": "title",
+        "name": {
+          "zh_CN": "MCP 基础设置（日常令牌与权限请在左侧「MCP 授权」管理页操作）",
+          "en": "MCP Bootstrap Settings (Manage tokens & permissions in the MCP Auth admin page)"
+        }
+      },
+      {
+        "key": "public_base_url",
+        "name": {
+          "zh_CN": "对外面板地址（可选）",
+          "en": "Public Panel Base URL (Optional)"
+        },
+        "type": "string",
+        "default": "",
+        "help": {
+          "zh_CN": "用于生成大文件下载/上传临时 URL，例如 https://komari.example.com。留空时自动根据请求 Host 与 X-Forwarded-Proto 推断。",
+          "en": "Base URL used to build temporary file transfer links (e.g. https://komari.example.com). Auto-detected from Host/X-Forwarded-Proto when empty."
+        }
+      },
+      {
+        "key": "internal_base_url",
+        "name": {
+          "zh_CN": "内部回环地址（可选）",
+          "en": "Internal Loopback URL (Optional)"
+        },
+        "type": "string",
+        "default": "http://127.0.0.1:25774",
+        "help": {
+          "zh_CN": "插件内部访问 Komari 原生文件传输接口的本机地址，默认 http://127.0.0.1:25774。也可在「MCP 授权 → 系统设置」中在线调整而无需重载插件。",
+          "en": "Loopback URL for Komari native file transfer endpoints (default http://127.0.0.1:25774). Can also be overridden live in MCP Auth -> Settings."
+        }
+      }
+    ]
+  },
+  "pages": [
+    {
+      "file": "pages/admin.html",
+      "title": {
+        "zh_CN": "MCP 授权",
+        "en": "MCP Auth"
+      },
+      "icon": "assets/icon.svg",
+      "type": "iframe",
+      "visibility": "admin"
+    }
+  ]
+}

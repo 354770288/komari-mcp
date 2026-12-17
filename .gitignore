@@ -1,0 +1,22 @@
+# Build artifacts (attached to GitHub Releases)
+dist/
+
+# Dependencies & runtime logs
+node_modules/
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Local secrets & plugin runtime state
+.env
+.env.*
+*.local
+.data/
+komari-mcp-state.json
+komari-mcp-state.json.*

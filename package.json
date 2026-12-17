@@ -1,0 +1,19 @@
+{
+  "name": "komari-mcp-plugin",
+  "version": "4.0.3",
+  "private": true,
+  "license": "MIT",
+  "description": "Komari MCP 4.0 server-side authorized MCP plugin and optional local transfer/stdio helpers",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/354770288/komari-mcp.git"
+  },
+  "scripts": {
+    "build": "node scripts/build-zip.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node --check plugin/script.js plugin/lib/*.js client/*.mjs scripts/*.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

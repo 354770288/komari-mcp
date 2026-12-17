@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Komari MCP 4.0.3 服务端授权</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #192234;
+      --border: #263248;
+      --text: #e5edf8;
+      --muted: #8fa0bc;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f4f6fa;
+        --surface: #ffffff;
+        --surface-2: #f8fafc;
+        --border: #dde3ee;
+        --text: #0f172a;
+        --muted: #64748b;
+        --primary: #0284c7;
+        --primary-hover: #0369a1;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .container { max-width: 1180px; margin: 0 auto; }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      margin-bottom: 16px;
+    }
+    .brand h1 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+    .brand p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .endpoint-chip {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: var(--primary);
+      cursor: pointer;
+    }
+    .top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .pill.ok { background: rgba(34,197,94,.16); color: var(--ok); }
+    .pill.warn { background: rgba(245,158,11,.16); color: var(--warn); }
+    .pill.danger { background: rgba(239,68,68,.16); color: var(--danger); }
+    .pill.muted { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--surface); }
+    .tab-btn.active {
+      color: var(--text);
+      background: var(--surface);
+      border-color: var(--border);
+      font-weight: 600;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title { margin: 0; font-size: 15px; font-weight: 600; }
+
+    button {
+      font-family: inherit;
+      font-size: 13px;
+      padding: 7px 13px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      font-weight: 500;
+    }
+    button:hover { border-color: var(--primary); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+    .btn-danger { background: rgba(239,68,68,.14); border-color: rgba(239,68,68,.4); color: var(--danger); }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 4px 9px; font-size: 12px; }
+
+    input, select, textarea {
+      font-family: inherit;
+      font-size: 13px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+      width: 100%;
+    }
+    textarea { font-family: var(--mono); resize: vertical; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .section-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      background: var(--surface-2);
+      margin-bottom: 12px;
+    }
+    .section-title { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--text); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+    .field { margin-bottom: 12px; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+    code, pre { font-family: var(--mono); }
+    pre {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      font-size: 12px;
+      margin: 6px 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .perm-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .perm-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 10px 11px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      margin: 0;
+    }
+    .perm-card:hover { border-color: var(--primary); }
+    .perm-card input { width: auto; margin-top: 3px; }
+    .perm-title { font-weight: 600; font-size: 13px; color: var(--text); }
+    .perm-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .perm-warn { font-size: 11px; color: var(--warn); margin-top: 4px; }
+
+    .node-picker {
+      max-height: 200px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      background: var(--surface);
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 6px;
+    }
+    .node-opt {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      color: var(--text);
+      margin: 0;
+    }
+    .node-opt:hover { background: var(--surface-2); }
+    .node-opt input { width: auto; }
+
+    details {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      margin-top: 10px;
+    }
+    details summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    details[open] summary { margin-bottom: 10px; color: var(--text); }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.62);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 760px;
+      max-height: 92vh;
+      overflow-y: auto;
+      padding: 18px 20px;
+    }
+    .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: var(--surface);
+      border: 1px solid var(--primary);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.35);
+      display: none;
+      z-index: 1100;
+      max-width: 420px;
+    }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 12px;
+      font-size: 13px;
+    }
+    .banner.danger { background: rgba(239,68,68,.15); border: 1px solid rgba(239,68,68,.4); color: var(--danger); }
+    .banner.warn { background: rgba(245,158,11,.15); border: 1px solid rgba(245,158,11,.4); color: var(--warn); }
+    .banner.ok { background: rgba(34,197,94,.15); border: 1px solid rgba(34,197,94,.4); color: var(--ok); }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .row-flex { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div class="brand">
+        <h1>Komari MCP 4.0.3 <span class="pill muted">服务端授权</span></h1>
+        <p>
+          MCP 入口：<span id="endpointChip" class="endpoint-chip" title="点击复制">-</span>
+          <span id="transferBadge" class="pill muted" style="margin-left:6px;">文件传输检查中...</span>
+        </p>
+      </div>
+      <div class="top-actions">
+        <span id="statusPill" class="pill ok">运行中</span>
+        <button id="toggleMasterBtn" class="btn-danger">紧急关闭 MCP</button>
+        <button id="refreshAllBtn">刷新</button>
+      </div>
+    </div>
+
+    <div id="alertBanner" class="banner danger hidden"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="tokens">令牌与权限</button>
+      <button class="tab-btn" data-tab="audit">审计日志</button>
+      <button class="tab-btn" data-tab="settings">系统设置</button>
+    </div>
+
+    <!-- TAB: TOKENS -->
+    <section id="tab-tokens">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">专用 MCP 令牌</h2>
+          <button id="openCreateTokenBtn" class="btn-primary">+ 新建令牌</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>名称 / 前缀</th>
+                <th>状态</th>
+                <th>查看与操作范围</th>
+                <th>操作权限</th>
+                <th>最近使用 / 过期</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="tokensTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: AUDIT -->
+    <section id="tab-audit" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">审计日志</h2>
+          <div class="row-flex">
+            <input id="auditQuery" placeholder="搜索命令、路径、任务号..." style="width:240px;" />
+            <select id="auditDecision" style="width:auto;">
+              <option value="">全部结果</option>
+              <option value="executed">已执行</option>
+              <option value="deny">已拒绝</option>
+              <option value="error">错误</option>
+              <option value="info">管理操作</option>
+            </select>
+            <button id="reloadAuditBtn">查询</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>操作者</th>
+                <th>动作</th>
+                <th>结果</th>
+                <th>摘要 / 任务号</th>
+              </tr>
+            </thead>
+            <tbody id="auditTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: SETTINGS -->
+    <section id="tab-settings" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">全局与文件传输设置</h2>
+          <button id="testTransferBtn">测试文件传输链路</button>
+        </div>
+        <div id="transferTestResult" class="banner hidden"></div>
+        <div class="grid-2">
+          <div class="field">
+            <label>对外面板 URL（留空自动根据 Host / X-Forwarded-Proto 推断）</label>
+            <input id="setPublicUrl" placeholder="https://komari.example.com" />
+          </div>
+          <div class="field">
+            <label>内部回环地址（用于插件调用原生文件上传下载接口）</label>
+            <input id="setInternalUrl" placeholder="http://127.0.0.1:25774" />
+          </div>
+          <div class="field">
+            <label>内部 API Key 覆盖（留空自动读取 Komari 系统 API Key，永不发给客户端）</label>
+            <input id="setInternalKey" type="password" placeholder="留空自动读取；输入新值覆盖" />
+          </div>
+          <div class="field">
+            <label>文件传输链接有效期（秒，30–3600）</label>
+            <input id="setTransferTtl" type="number" min="30" max="3600" />
+          </div>
+          <div class="field">
+            <label>流式分片大小（MiB，1–16，建议 4 MiB；兼容 Cloudflare 100 MiB 限制）</label>
+            <input id="setChunkMib" type="number" min="1" max="16" />
+          </div>
+          <div class="field">
+            <label>单令牌限流（次/分钟）</label>
+            <input id="setRateLimit" type="number" min="10" max="10000" />
+          </div>
+        </div>
+        <button id="saveSettingsBtn" class="btn-primary">保存设置</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL: CREATE / EDIT TOKEN -->
+  <div id="tokenModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-header">
+        <h3 id="tokenModalTitle" class="card-title">新建 MCP 令牌</h3>
+        <button id="closeTokenModalBtn" class="btn-sm">关闭</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="field">
+          <label>令牌名称 *</label>
+          <input id="tokName" placeholder="例如：codex-ops" />
+        </div>
+        <div class="field">
+          <label>有效期（天，0 或留空表示永不过期）</label>
+          <input id="tokExpireDays" type="number" min="0" max="3650" value="30" />
+        </div>
+      </div>
+      <div class="field">
+        <label>用途备注</label>
+        <input id="tokDesc" placeholder="Codex 日常运维专用" />
+      </div>
+      <div class="field">
+        <label>一键套用常用模板</label>
+        <div class="row-flex">
+          <button type="button" class="btn-sm" data-tpl="inspector">只读巡检</button>
+          <button type="button" class="btn-sm" data-tpl="file_ops">日志与文件管理（无 Shell）</button>
+          <button type="button" class="btn-sm" data-tpl="full_ops">全能运维（推荐给 Codex）</button>
+        </div>
+      </div>
+
+      <!-- SECTION 1: READ-ONLY MONITOR -->
+      <div class="section-box">
+        <div class="section-title">① 看监控权限（只读：查列表 / CPU内存磁盘 / 历史 / Ping，不能改服务器）</div>
+        <select id="tokMonitorScope">
+          <option value="public_all">查看全部公开节点（默认：即使下面只勾 1 台或 0 台操作节点，也能看全站状态）</option>
+          <option value="operable_only">仅查看下方勾选的可操作节点（隐藏其他机器，适合私有站点或发给别人用）</option>
+          <option value="none">关闭监控查询（禁止调用任何监控工具）</option>
+        </select>
+        <div class="hint">直白说明：选第一项时，AI 能看到所有公开节点的健康状态，但列表里会明确标记哪些节点允许动手操作、哪些只能看。</div>
+      </div>
+
+      <!-- SECTION 2: OPERABLE NODES & ACTIVE PERMISSIONS -->
+      <div class="section-box">
+        <div class="section-title">② 动手操作权限（仅对下方勾选的「可操作节点」生效，其余节点一律拒绝）</div>
+        <div class="perm-grid" style="margin-bottom:12px;">
+          <label class="perm-card">
+            <input id="perm_server_exec" type="checkbox" />
+            <div>
+              <div class="perm-title">远程命令与服务运维</div>
+              <div class="perm-desc">执行单机/批量 Shell 命令、预设诊断与 Systemd 服务管理。</div>
+              <div class="perm-warn">提示：Shell 按 Agent 身份运行，不受下方文件路径前缀限制。</div>
+            </div>
+          </label>
+          <label class="perm-card">
+            <input id="perm_file_read" type="checkbox" />
+            <div>
+              <div class="perm-title">文件读取与下载</div>
+              <div class="perm-desc">列目录/属性、搜文件、读内容、生成大文件流式下载链接。</div>
+            </div>
+          </label>
+          <label class="perm-card">
+            <input id="perm_file_write" type="checkbox" />
+            <div>
+              <div class="perm-title">文件写入与管理</div>
+              <div class="perm-desc">写文件、大文件上传（最高 8 GiB）、建目录、移动/复制、改权限属主与删除。</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div>
+            <label>允许操作的节点范围</label>
+            <select id="tokScopeMode">
+              <option value="selected">手动勾选指定节点（推荐）</option>
+              <option value="groups">按节点分组自动匹配</option>
+              <option value="all">全部节点均可操作</option>
+            </select>
+          </div>
+          <div style="display:flex; align-items:flex-end; padding-bottom:6px;">
+            <label style="display:inline-flex; align-items:center; gap:6px; color:var(--text); cursor:pointer; margin:0;">
+              <input id="tokIncludeHidden" type="checkbox" style="width:auto;" /> 包含隐藏节点（默认隐藏节点既不可看，也不可操作）
+            </label>
+          </div>
+        </div>
+
+        <div id="scopeNodesWrap">
+          <label>勾选允许执行命令和文件操作的节点（一台都不勾 = 纯看监控的只读令牌）</label>
+          <div id="tokNodePicker" class="node-picker"></div>
+        </div>
+        <div id="scopeGroupsWrap" class="hidden">
+          <label>允许操作的分组名称（每行一个）</label>
+          <textarea id="tokGroups" rows="3" placeholder="欧洲&#10;Production"></textarea>
+        </div>
+      </div>
+
+      <details>
+        <summary>高级细粒度限制（可选：文件路径白/黑名单、Systemd 服务白名单）</summary>
+        <div class="grid-3">
+          <div class="field">
+            <label>文件允许路径前缀（每行一个，留空不限）</label>
+            <textarea id="tokAllowedPaths" rows="3" placeholder="/var/log&#10;/etc/nginx&#10;/srv/app"></textarea>
+          </div>
+          <div class="field">
+            <label>文件禁止路径前缀（优先级最高）</label>
+            <textarea id="tokDeniedPaths" rows="3" placeholder="/etc/shadow&#10;/root/.ssh"></textarea>
+          </div>
+          <div class="field">
+            <label>Systemd 服务白名单（仅约束 komari_service）</label>
+            <textarea id="tokAllowedServices" rows="3" placeholder="nginx&#10;caddy&#10;docker"></textarea>
+          </div>
+        </div>
+      </details>
+
+      <div class="modal-footer">
+        <button id="cancelTokenModalBtn">取消</button>
+        <button id="saveTokenBtn" class="btn-primary">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: SHOW PLAINTEXT TOKEN ONCE -->
+  <div id="secretModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="card-header">
+        <h3 class="card-title">令牌已生成（明文仅展示这一次！）</h3>
+        <button id="closeSecretModalBtn" class="btn-sm">我已保存</button>
+      </div>
+      <div class="banner warn">请立即复制并保存下方专用令牌；关闭窗口后服务端仅保留 SHA-256 摘要，无法再次查看明文。</div>
+      <div class="field">
+        <label>专用令牌 (Bearer Token)</label>
+        <pre id="secretPlaintext"></pre>
+        <button id="copySecretBtn" class="btn-primary btn-sm">复制令牌</button>
+      </div>
+      <div class="field">
+        <label>Codex 接入配置 (~/.codex/config.toml)</label>
+        <pre id="codexSnippet"></pre>
+      </div>
+      <div class="field">
+        <label>Claude Code 接入配置 (.mcp.json)</label>
+        <pre id="claudeSnippet"></pre>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (function () {
+      const OP_LABELS = {
+        server_exec: "远程命令与运维",
+        file_read: "文件读取与下载",
+        file_write: "文件写入与管理",
+      };
+      const MONITOR_LABELS = {
+        public_all: "看监控：全部公开节点",
+        operable_only: "看监控：仅可操作节点",
+        none: "看监控：已关闭",
+      };
+
+      const state = {
+        bootstrap: null,
+        nodes: [],
+        tokens: [],
+        editingTokenId: null,
+      };
+
+      function $(id) { return document.getElementById(id); }
+      function esc(s) {
+        return String(s == null ? "" : s)
+          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+      function toast(msg) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.style.display = "block";
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { el.style.display = "none"; }, 3200);
+      }
+
+      async function api(method, path, body) {
+        const headers = { "X-Komari-MCP-Admin": "1" };
+        const opts = { method, credentials: "same-origin", headers };
+        if (body !== undefined) {
+          headers["Content-Type"] = "application/json";
+          opts.body = JSON.stringify(body);
+        }
+        const resp = await fetch(path, opts);
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.status === "error") {
+          throw new Error(data.error || data.message || ("HTTP " + resp.status));
+        }
+        return data.data;
+      }
+
+      function showTab(name) {
+        document.querySelectorAll(".tab-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.tab === name);
+        });
+        ["tokens", "audit", "settings"].forEach((t) => {
+          $("tab-" + t).classList.toggle("hidden", t !== name);
+        });
+        if (name === "tokens") loadTokens();
+        if (name === "audit") loadAudit();
+      }
+
+      async function loadAll() {
+        try {
+          const [boot, nodeRes, tokRes] = await Promise.all([
+            api("GET", "/api/admin/mcp/bootstrap"),
+            api("GET", "/api/admin/mcp/nodes"),
+            api("GET", "/api/admin/mcp/tokens"),
+          ]);
+          state.bootstrap = boot;
+          state.nodes = nodeRes.nodes || [];
+          state.tokens = tokRes.tokens || [];
+          renderTopbar();
+          renderTokens();
+          renderSettingsForm();
+          await loadAudit();
+        } catch (err) {
+          $("alertBanner").textContent = "加载失败：" + err.message;
+          $("alertBanner").classList.remove("hidden");
+        }
+      }
+
+      function renderTopbar() {
+        const b = state.bootstrap;
+        if (!b) return;
+        $("endpointChip").textContent = b.mcp_endpoint;
+        const enabled = b.settings.enabled;
+        const pill = $("statusPill");
+        pill.textContent = enabled ? "MCP 运行中" : "MCP 已全局关闭";
+        pill.className = "pill " + (enabled ? "ok" : "danger");
+
+        const btn = $("toggleMasterBtn");
+        btn.textContent = enabled ? "紧急关闭 MCP" : "重新启用 MCP";
+        btn.className = enabled ? "btn-danger" : "btn-ok";
+
+        const tb = $("transferBadge");
+        if (b.transfer_key_configured) {
+          tb.textContent = "文件传输就绪 (" + b.transfer_key_source + ")";
+          tb.className = "pill ok";
+        } else {
+          tb.textContent = "文件传输未配置 Komari API Key";
+          tb.className = "pill warn";
+        }
+
+        if (!b.store_healthy) {
+          $("alertBanner").textContent = "存储告警：" + b.store_error;
+          $("alertBanner").classList.remove("hidden");
+        } else {
+          $("alertBanner").classList.add("hidden");
+        }
+      }
+
+      function renderTokens() {
+        const tbody = $("tokensTbody");
+        if (!state.tokens.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="muted">暂无令牌。点击右上角「+ 新建令牌」创建专用 MCP 令牌。</td></tr>';
+          return;
+        }
+        tbody.innerHTML = state.tokens.map((t) => {
+          const pillCls = t.status === "active" ? "ok" : t.status === "paused" ? "warn" : "danger";
+          const monDesc = MONITOR_LABELS[t.monitor_scope] || MONITOR_LABELS.public_all;
+          const opDesc =
+            t.node_scope.mode === "all"
+              ? "可操作：全部节点"
+              : t.node_scope.mode === "groups"
+                ? "可操作分组：" + ((t.node_scope.groups || []).join(", ") || "无")
+                : "可操作节点：" + (t.node_scope.uuids || []).length + " 台";
+          const enabledOps = Object.keys(OP_LABELS)
+            .filter((k) => t.permissions && t.permissions[k] === true)
+            .map((k) => OP_LABELS[k]);
+          return (
+            "<tr>" +
+            "<td><strong>" + esc(t.name) + '</strong><br><code class="muted">' + esc(t.token_prefix) + "_***</code>" +
+            (t.description ? '<div class="muted">' + esc(t.description) + "</div>" : "") + "</td>" +
+            '<td><span class="pill ' + pillCls + '">' + esc(t.status) + "</span></td>" +
+            '<td><div class="muted">' + esc(monDesc) + "</div><div>" + esc(opDesc) +
+            (t.node_scope.include_hidden ? ' <span class="muted">(含隐藏)</span>' : "") + "</div></td>" +
+            "<td>" + (enabledOps.length
+              ? enabledOps.map((p) => '<span class="pill ok" style="margin:2px 4px 2px 0;">' + esc(p) + "</span>").join("")
+              : '<span class="pill muted">仅看监控（无操作权限）</span>') + "</td>" +
+            '<td class="muted">最近: ' + esc(t.last_used_at ? new Date(t.last_used_at).toLocaleString() : "未使用") +
+            "<br>过期: " + esc(t.expires_at ? new Date(t.expires_at).toLocaleString() : "永不过期") + "</td>" +
+            '<td><div class="row-flex">' +
+            (t.status !== "revoked"
+              ? '<button class="btn-sm" data-act="edit" data-id="' + esc(t.id) + '">编辑</button>' +
+                '<button class="btn-sm" data-act="toggle" data-id="' + esc(t.id) + '">' + (t.enabled ? "暂停" : "恢复") + "</button>" +
+                '<button class="btn-sm" data-act="rotate" data-id="' + esc(t.id) + '">轮换</button>'
+              : "") +
+            '<button class="btn-sm btn-danger" data-act="delete" data-id="' + esc(t.id) + '">删除</button>' +
+            "</div></td></tr>"
+          );
+        }).join("");
+      }
+
+      async function loadTokens() {
+        const res = await api("GET", "/api/admin/mcp/tokens");
+        state.tokens = res.tokens || [];
+        renderTokens();
+      }
+
+      async function loadAudit() {
+        const q = $("auditQuery").value.trim();
+        const decision = $("auditDecision").value;
+        const qs = new URLSearchParams({ limit: "80" });
+        if (q) qs.set("q", q);
+        if (decision) qs.set("decision", decision);
+        const res = await api("GET", "/api/admin/mcp/audit?" + qs.toString());
+        const tbody = $("auditTbody");
+        const items = res.items || [];
+        if (!items.length) {
+          tbody.innerHTML = '<tr><td colspan="5" class="muted">暂无审计记录。</td></tr>';
+          return;
+        }
+        tbody.innerHTML = items.map((it) => {
+          const cls = it.decision === "executed" ? "ok" : it.decision === "deny" || it.decision === "error" ? "danger" : "muted";
+          return (
+            "<tr>" +
+            '<td class="muted" style="white-space:nowrap;">' + esc(new Date(it.time).toLocaleString()) + "</td>" +
+            "<td>" + esc(it.actor_name || it.actor_id) + '<div class="muted">' + esc(it.remote_ip) + "</div></td>" +
+            "<td><code>" + esc(it.action) + "</code></td>" +
+            '<td><span class="pill ' + cls + '">' + esc(it.decision) + "</span></td>" +
+            "<td>" + esc(it.summary) + (it.task_id ? '<div class="muted"><code>task:' + esc(it.task_id) + "</code></div>" : "") + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+      }
+
+      function renderSettingsForm() {
+        const s = state.bootstrap && state.bootstrap.settings;
+        if (!s) return;
+        $("setPublicUrl").value = s.public_base_url || "";
+        $("setInternalUrl").value = s.internal_base_url || "http://127.0.0.1:25774";
+        $("setInternalKey").value = "";
+        $("setInternalKey").placeholder = s.has_internal_api_key_override
+          ? "已设置覆盖值（留空保留现有；输入 CLEAR 清除）"
+          : "留空自动读取 Komari 系统 API Key";
+        $("setTransferTtl").value = s.default_transfer_ttl_seconds || 300;
+        $("setChunkMib").value = Math.max(1, Math.round((s.transfer_chunk_bytes || 4194304) / (1024 * 1024)));
+        $("setRateLimit").value = s.rate_limit_per_minute || 240;
+      }
+
+      function setOpCheckboxes(perms) {
+        const p = perms || {};
+        $("perm_server_exec").checked = Boolean(p.server_exec);
+        $("perm_file_read").checked = Boolean(p.file_read);
+        $("perm_file_write").checked = Boolean(p.file_write);
+      }
+
+      function openTokenModal(tokenObj) {
+        state.editingTokenId = tokenObj ? tokenObj.id : null;
+        $("tokenModalTitle").textContent = tokenObj ? "编辑令牌：" + tokenObj.name : "新建 MCP 令牌";
+        $("tokName").value = tokenObj ? tokenObj.name : "";
+        $("tokDesc").value = tokenObj ? (tokenObj.description || "") : "";
+        $("tokExpireDays").value = tokenObj ? "" : "30";
+        $("tokMonitorScope").value = (tokenObj && tokenObj.monitor_scope) || "public_all";
+        const scope = (tokenObj && tokenObj.node_scope) || { mode: "selected", uuids: [], groups: [], include_hidden: false };
+        $("tokScopeMode").value = scope.mode || "selected";
+        $("tokIncludeHidden").checked = Boolean(scope.include_hidden);
+        $("tokGroups").value = (scope.groups || []).join("\n");
+        $("tokAllowedPaths").value = ((tokenObj && tokenObj.allowed_paths) || []).join("\n");
+        $("tokDeniedPaths").value = ((tokenObj && tokenObj.denied_paths) || []).join("\n");
+        $("tokAllowedServices").value = ((tokenObj && tokenObj.allowed_services) || []).join("\n");
+
+        const selectedSet = new Set(scope.uuids || []);
+        $("tokNodePicker").innerHTML = state.nodes.length
+          ? state.nodes.map((n) => (
+              '<label class="node-opt"><input type="checkbox" value="' + esc(n.uuid) + '"' +
+              (selectedSet.has(n.uuid) ? " checked" : "") + "> " +
+              esc(n.name) + (n.group ? ' <span class="muted">[' + esc(n.group) + "]</span>" : "") +
+              (n.hidden ? ' <span class="muted">(隐藏)</span>' : "") + "</label>"
+            )).join("")
+          : '<div class="muted">暂无可用节点</div>';
+
+        const defaultPerms = (state.bootstrap && state.bootstrap.templates.full_ops.permissions) || {
+          server_exec: true,
+          file_read: true,
+          file_write: true,
+        };
+        setOpCheckboxes(tokenObj ? tokenObj.permissions : defaultPerms);
+
+        updateScopeVisibility();
+        $("tokenModal").classList.add("open");
+      }
+
+      function updateScopeVisibility() {
+        const mode = $("tokScopeMode").value;
+        $("scopeNodesWrap").classList.toggle("hidden", mode !== "selected");
+        $("scopeGroupsWrap").classList.toggle("hidden", mode !== "groups");
+      }
+
+      function showPlaintextSecret(plaintext) {
+        const endpoint = (state.bootstrap && state.bootstrap.mcp_endpoint) || (location.origin + "/mcp");
+        $("secretPlaintext").textContent = plaintext;
+        $("codexSnippet").textContent =
+          '# 先设置环境变量: export KOMARI_MCP_TOKEN="' + plaintext + '"\n' +
+          "[mcp_servers.komari]\n" +
+          'url = "' + endpoint + '"\n' +
+          'bearer_token_env_var = "KOMARI_MCP_TOKEN"\n';
+        $("claudeSnippet").textContent = JSON.stringify({
+          mcpServers: {
+            komari: {
+              type: "http",
+              url: endpoint,
+              headers: { Authorization: "Bearer ${KOMARI_MCP_TOKEN}" },
+            },
+          },
+        }, null, 2);
+        $("secretModal").classList.add("open");
+      }
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => showTab(btn.dataset.tab));
+      });
+      $("endpointChip").addEventListener("click", () => {
+        navigator.clipboard.writeText($("endpointChip").textContent).then(() => toast("已复制 MCP 入口地址")).catch(() => {});
+      });
+      $("refreshAllBtn").addEventListener("click", () => loadAll().then(() => toast("已刷新")));
+      $("toggleMasterBtn").addEventListener("click", async () => {
+        if (!state.bootstrap) return;
+        const next = !state.bootstrap.settings.enabled;
+        if (!next && !confirm("确认紧急关闭全局 MCP 入口？所有活跃传输与新请求将立即被拒绝。")) return;
+        try {
+          await api("PUT", "/api/admin/mcp/settings", { enabled: next });
+          toast(next ? "已重新启用 MCP" : "已紧急关闭 MCP");
+          await loadAll();
+        } catch (err) {
+          toast("操作失败：" + err.message);
+        }
+      });
+
+      $("openCreateTokenBtn").addEventListener("click", () => openTokenModal(null));
+      $("closeTokenModalBtn").addEventListener("click", () => $("tokenModal").classList.remove("open"));
+      $("cancelTokenModalBtn").addEventListener("click", () => $("tokenModal").classList.remove("open"));
+      $("tokScopeMode").addEventListener("change", updateScopeVisibility);
+      document.querySelectorAll("button[data-tpl]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const tpl = state.bootstrap && state.bootstrap.templates[btn.dataset.tpl];
+          if (!tpl) return;
+          setOpCheckboxes(tpl.permissions);
+          if (tpl.monitor_scope) $("tokMonitorScope").value = tpl.monitor_scope;
+          if (!state.editingTokenId && tpl.default_expires_days) {
+            $("tokExpireDays").value = String(tpl.default_expires_days);
+          }
+          toast("已套用模板：" + tpl.name);
+        });
+      });
+
+      $("saveTokenBtn").addEventListener("click", async () => {
+        const checkedUuids = Array.from(document.querySelectorAll("#tokNodePicker input:checked")).map((el) => el.value);
+        const lines = (id) => $(id).value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        const payload = {
+          name: $("tokName").value.trim(),
+          description: $("tokDesc").value.trim(),
+          monitor_scope: $("tokMonitorScope").value,
+          node_scope: {
+            mode: $("tokScopeMode").value,
+            uuids: checkedUuids,
+            groups: lines("tokGroups"),
+            include_hidden: $("tokIncludeHidden").checked,
+          },
+          permissions: {
+            server_exec: $("perm_server_exec").checked,
+            file_read: $("perm_file_read").checked,
+            file_write: $("perm_file_write").checked,
+          },
+          allowed_paths: lines("tokAllowedPaths"),
+          denied_paths: lines("tokDeniedPaths"),
+          allowed_services: lines("tokAllowedServices"),
+        };
+        const expDays = $("tokExpireDays").value.trim();
+        if (expDays !== "") {
+          payload.expires_in_days = Number(expDays);
+        }
+        try {
+          if (state.editingTokenId) {
+            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(state.editingTokenId), payload);
+            $("tokenModal").classList.remove("open");
+            toast("令牌权限已更新");
+          } else {
+            const created = await api("POST", "/api/admin/mcp/tokens", payload);
+            $("tokenModal").classList.remove("open");
+            showPlaintextSecret(created.plaintext);
+          }
+          await loadAll();
+        } catch (err) {
+          toast("保存失败：" + err.message);
+        }
+      });
+
+      $("tokensTbody").addEventListener("click", async (e) => {
+        const btn = e.target.closest("button[data-act]");
+        if (!btn) return;
+        const id = btn.dataset.id;
+        const act = btn.dataset.act;
+        const tok = state.tokens.find((x) => x.id === id);
+        if (!tok) return;
+        try {
+          if (act === "edit") { openTokenModal(tok); return; }
+          if (act === "toggle") {
+            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(id), { enabled: !tok.enabled });
+            toast(tok.enabled ? "令牌已暂停" : "令牌已恢复");
+          } else if (act === "rotate") {
+            if (!confirm("确认轮换令牌密钥？旧密钥将立即失效，权限与节点范围保留。")) return;
+            const res = await api("POST", "/api/admin/mcp/tokens/" + encodeURIComponent(id) + "/rotate", {});
+            showPlaintextSecret(res.plaintext);
+          } else if (act === "delete") {
+            if (!confirm("确认永久吊销并删除令牌「" + tok.name + "」？该令牌将立即失效并中止进行中的传输，历史操作记录仍保留在「审计日志」中。")) return;
+            await api("DELETE", "/api/admin/mcp/tokens/" + encodeURIComponent(id));
+            toast("令牌已吊销并删除");
+          }
+          await loadAll();
+        } catch (err) {
+          toast("操作失败：" + err.message);
+        }
+      });
+
+      $("closeSecretModalBtn").addEventListener("click", () => $("secretModal").classList.remove("open"));
+      $("copySecretBtn").addEventListener("click", () => {
+        navigator.clipboard.writeText($("secretPlaintext").textContent).then(() => toast("已复制明文令牌")).catch(() => {});
+      });
+
+      $("reloadAuditBtn").addEventListener("click", loadAudit);
+      $("saveSettingsBtn").addEventListener("click", async () => {
+        const keyInput = $("setInternalKey").value.trim();
+        const payload = {
+          public_base_url: $("setPublicUrl").value.trim(),
+          internal_base_url: $("setInternalUrl").value.trim(),
+          internal_api_key: keyInput === "CLEAR" ? "" : keyInput ? keyInput : "__KEEP__",
+          default_transfer_ttl_seconds: Number($("setTransferTtl").value || 300),
+          transfer_chunk_bytes: Number($("setChunkMib").value || 4) * 1024 * 1024,
+          rate_limit_per_minute: Number($("setRateLimit").value || 240),
+        };
+        try {
+          await api("PUT", "/api/admin/mcp/settings", payload);
+          toast("设置已保存（无需重载插件，立即生效）");
+          await loadAll();
+        } catch (err) {
+          toast("保存失败：" + err.message);
+        }
+      });
+
+      $("testTransferBtn").addEventListener("click", async () => {
+        const el = $("transferTestResult");
+        el.className = "banner warn";
+        el.textContent = "正在测试内部回环链路...";
+        el.classList.remove("hidden");
+        try {
+          const r = await api("POST", "/api/admin/mcp/settings/test-transfer", {});
+          if (r.ping_ok && r.auth_ok) {
+            el.className = "banner ok";
+            el.textContent = "测试通过！回环地址 " + r.internal_base_url + " 可达，内部鉴权有效（来源: " + r.key_source + "）。大文件读写与 8 GiB 传输可用。";
+          } else {
+            el.className = "banner danger";
+            el.textContent = "测试未通过：" + (r.error || "未知错误") + "（ping=" + r.ping_ok + ", auth=" + r.auth_ok + "）";
+          }
+        } catch (err) {
+          el.className = "banner danger";
+          el.textContent = "测试请求失败：" + err.message;
+        }
+      });
+
+      loadAll();
+    })();
+  </script>
+</body>
+</html>
