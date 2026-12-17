@@ -9,7 +9,7 @@
     "en": "Native Streamable HTTP MCP plugin for Komari with centralized tokens, monitor visibility, operable node scoping, 3 action permissions (exec/file read/file write), audit logs, and 8 GiB streaming transfer."
   },
   "author": "Komari MCP",
-  "version": "4.0.4",
+  "version": "4.0.5",
   "url": "https://github.com/354770288/komari-mcp",
   "icon": "assets/icon.svg",
   "komari": ">=1.6.0",

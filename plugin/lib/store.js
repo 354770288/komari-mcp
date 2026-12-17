@@ -3,7 +3,7 @@
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { randomId, nowIso } = require("./utils");
+const { randomId, concatBytes, nowIso } = require("./utils");
 const { migrateTokenRecord } = require("./policy");
 
 const STATE_VERSION = 2;
@@ -106,9 +106,14 @@ class StateStore {
     const key = this.ensureVaultKey();
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-    const enc = Buffer.concat([cipher.update(Buffer.from(plaintext, "utf8")), cipher.final()]);
+    const enc = concatBytes([cipher.update(Buffer.from(plaintext, "utf8")), cipher.final()]);
     const tag = cipher.getAuthTag();
-    return `v1:${iv.toString("hex")}:${tag.toString("hex")}:${enc.toString("hex")}`;
+    const envelope = `v1:${iv.toString("hex")}:${tag.toString("hex")}:${enc.toString("hex")}`;
+    // Self-verify roundtrip immediately so runtime crypto quirks can never silently persist corrupt ciphertext
+    if (this.decryptSecret(envelope) !== plaintext) {
+      throw new Error("Vault encryption self-check failed");
+    }
+    return envelope;
   }
 
   decryptSecret(envelope) {
@@ -129,7 +134,7 @@ class StateStore {
       const key = this.ensureVaultKey();
       const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
       decipher.setAuthTag(tag);
-      const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      const plain = concatBytes([decipher.update(ciphertext), decipher.final()]);
       return plain.toString("utf8");
     } catch (_err) {
       return null;

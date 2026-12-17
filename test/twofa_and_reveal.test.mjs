@@ -12,7 +12,7 @@ test("Komari native 2FA enforcement (5-min session unlock, lock, session isolati
     // 1. Bootstrap reports Komari 2FA enabled & currently locked
     const boot1 = await env.adminApi("GET", "/api/admin/mcp/bootstrap");
     assert.equal(boot1.status, 200);
-    assert.equal(boot1.body.data.version, "4.0.4");
+    assert.equal(boot1.body.data.version, "4.0.5");
     assert.equal(boot1.body.data.two_fa.komari_2fa_enabled, true);
     assert.equal(boot1.body.data.two_fa.check_ok, true);
     assert.equal(boot1.body.data.two_fa.unlocked, false);
@@ -231,5 +231,45 @@ test("Komari native 2FA enforcement (5-min session unlock, lock, session isolati
     assert.ok(!JSON.stringify(audit.body).includes(rotatedPlaintext));
   } finally {
     await env.close();
+  }
+});
+
+test("Regression: concatBytes & AES-256-GCM survive Komari 1.6.2 MoeJS 0-byte update() + broken Buffer.concat", async () => {
+  const { createRequire } = await import("node:module");
+  const req = createRequire(import.meta.url);
+  const { concatBytes } = req("../plugin/lib/utils.js");
+  const { StateStore } = req("../plugin/lib/store.js");
+  const os = await import("node:os");
+
+  // 1. Direct leading 0-byte chunk test (exact Komari 1.6.2 MoeJS cipher.update() behavior)
+  const joined = concatBytes([Buffer.alloc(0), Buffer.from("kmcp_"), Buffer.alloc(0), Buffer.from("secret")]);
+  assert.equal(joined.toString("utf8"), "kmcp_secret");
+
+  // 2. Even if Buffer.concat breaks on empty chunks like Komari 1.6.2 buffer.js:16,
+  //    StateStore encryptSecret/decryptSecret MUST still succeed bit-for-bit!
+  const origConcat = Buffer.concat;
+  const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "komari-mcp-moejs-gcm-"));
+  try {
+    Buffer.concat = function brokenMoeJsConcat(list, total) {
+      if (total === undefined) total = list.reduce((n, b) => n + b.length, 0);
+      const b = Buffer.alloc(total);
+      let o = 0;
+      for (const p of list) {
+        const n = Math.min(p.length, total - o);
+        if (n <= 0) break; // Exact Komari 1.6.2 buffer.js bug!
+        b.set(p.subarray(0, n), o);
+        o += n;
+      }
+      return b;
+    };
+    const store = new StateStore(tmpDir);
+    store.init();
+    const secret = "kmcp_1234abcd_0123456789abcdef0123456789abcdef0123456789abcdef";
+    const envStr = store.encryptSecret(secret);
+    assert.ok(envStr && envStr.startsWith("v1:"));
+    assert.equal(store.decryptSecret(envStr), secret);
+  } finally {
+    Buffer.concat = origConcat;
+    await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 });

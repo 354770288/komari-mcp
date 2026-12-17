@@ -219,7 +219,7 @@ class AdminApiHandler {
     return sendJson(res, 200, {
       status: "success",
       data: {
-        version: "4.0.4",
+        version: "4.0.5",
         komari_version: version,
         mcp_endpoint: `${baseUrl}/mcp`,
         public_base_url_inferred: baseUrl,

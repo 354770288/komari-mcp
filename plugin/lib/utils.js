@@ -23,6 +23,33 @@ function randomId(prefix, byteLength) {
   return prefix ? `${prefix}_${hex}` : hex;
 }
 
+// Safe byte concatenation that skips 0-length chunks.
+// Note: Komari 1.6.2's MoeJS Buffer.concat breaks out of its loop on a 0-byte
+// leading chunk (which aes-256-gcm cipher.update() returns), yielding all zeros.
+function concatBytes(parts) {
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return Buffer.alloc(0);
+  }
+  let total = 0;
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    if (p && p.length) {
+      total += p.length;
+    }
+  }
+  const out = Buffer.alloc(total);
+  let offset = 0;
+  for (let i = 0; i < parts.length; i += 1) {
+    const p = parts[i];
+    if (!p || p.length === 0) {
+      continue;
+    }
+    out.set(p, offset);
+    offset += p.length;
+  }
+  return out;
+}
+
 function timingSafeEqualStr(a, b) {
   if (typeof a !== "string" || typeof b !== "string") {
     return false;
@@ -331,6 +358,7 @@ module.exports = {
   sha256Hex,
   randomHex,
   randomId,
+  concatBytes,
   timingSafeEqualStr,
   canonicalJson,
   getHeader,

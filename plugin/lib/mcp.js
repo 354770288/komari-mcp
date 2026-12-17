@@ -45,7 +45,7 @@ const {
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
 const SERVER_INFO = {
   name: "komari-mcp",
-  version: "4.0.4",
+  version: "4.0.5",
 };
 
 const TOOL_CATALOG = [
@@ -516,7 +516,7 @@ class McpHandler {
         },
         serverInfo: SERVER_INFO,
         instructions:
-          "Komari MCP 4.0.4 服务端授权入口。请先调用 komari_whoami 或 komari_status 确认当前令牌名称、已开启权限（server_exec / file_read / file_write）以及每台节点的 can_operate 标记。如果用户要求操作的节点 can_operate 为 false，或所需权限/路径未开放，请勿反复重试，直接明确告知用户：当前令牌名称、缺少哪台节点的可操作授权或哪项具体权限（远程命令与服务运维 / 文件读取与下载 / 文件写入与管理 / 路径或服务白名单），并提示用户前往「Komari 后台 → MCP 授权 → 令牌与权限」编辑该令牌开启后即可继续。",
+          "Komari MCP 4.0.5 服务端授权入口。请先调用 komari_whoami 或 komari_status 确认当前令牌名称、已开启权限（server_exec / file_read / file_write）以及每台节点的 can_operate 标记。如果用户要求操作的节点 can_operate 为 false，或所需权限/路径未开放，请勿反复重试，直接明确告知用户：当前令牌名称、缺少哪台节点的可操作授权或哪项具体权限（远程命令与服务运维 / 文件读取与下载 / 文件写入与管理 / 路径或服务白名单），并提示用户前往「Komari 后台 → MCP 授权 → 令牌与权限」编辑该令牌开启后即可继续。",
       });
     }
 

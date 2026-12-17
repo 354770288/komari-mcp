@@ -33,7 +33,7 @@ test("MCP protocol, telemetry zero-capacity handling, direct ops execution, and 
     // 1. Standard MCP initialize & tools/list
     const init = await env.mcpCall(tokA, "initialize", { protocolVersion: "2025-03-26", clientInfo: { name: "test" } });
     assert.equal(init.status, 200);
-    assert.equal(init.body.result.serverInfo.version, "4.0.4");
+    assert.equal(init.body.result.serverInfo.version, "4.0.5");
     assert.match(init.body.result.instructions, /can_operate/);
     assert.match(init.body.result.instructions, /Komari 后台 → MCP 授权 → 令牌与权限/);
 

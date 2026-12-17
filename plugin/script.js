@@ -70,7 +70,7 @@ async function load() {
   });
 
   console.log(
-    `[komari-mcp] v4.0.4 loaded (tokens=${store.listTokens().length}, enabled=${store.getSettings().enabled}, storage=${store.storageDir})`
+    `[komari-mcp] v4.0.5 loaded (tokens=${store.listTokens().length}, enabled=${store.getSettings().enabled}, storage=${store.storageDir})`
   );
 }
 

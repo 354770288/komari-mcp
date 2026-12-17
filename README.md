@@ -28,8 +28,8 @@
 
 ### 方式一：直接下载 Release 插件包（推荐）
 
-1. 前往本仓库 [Releases](https://github.com/354770288/komari-mcp/releases) 下载最新的 `komari-mcp-4.0.4.zip`。
-2. 登录 Komari 管理后台 → **插件管理** → 上传 `komari-mcp-4.0.4.zip` 并启用插件。
+1. 前往本仓库 [Releases](https://github.com/354770288/komari-mcp/releases) 下载最新的 `komari-mcp-4.0.5.zip`。
+2. 登录 Komari 管理后台 → **插件管理** → 上传 `komari-mcp-4.0.5.zip` 并启用插件。
 3. 批准 3 项最小插件权限：`node`、`allowRoutes`、`allowSystemRPC`（不申请 `allowExec`、`allowListen`、`allowAllFileAccess`、`allowHooks`、`allowHTMLInject`）。
 4. 打开左侧 **MCP 授权** 页面（包含 **令牌与权限 / 审计日志 / 系统设置** 三个标签页），创建专用令牌并勾选允许操作的节点与能力。
 
@@ -40,7 +40,7 @@
 ```bash
 npm run check
 npm test
-npm run build   # 校验清单并生成 dist/komari-mcp-4.0.4.zip 及 .sha256
+npm run build   # 校验清单并生成 dist/komari-mcp-4.0.5.zip 及 .sha256
 ```
 
 ## 客户端接入示例
