@@ -6,7 +6,8 @@
 
 ## 核心特性
 
-- **零管理员密钥下发客户端**：所有 MCP 客户端仅持有独立专用令牌 `kmcp_<prefix>_<secret>`；Komari 后台按需随时编辑、暂停、轮换或删除（即时作废并中断进行中的传输）。
+- **零管理员密钥下发客户端**：所有 MCP 客户端仅持有独立专用令牌 `kmcp_<prefix>_<secret>`；Komari 后台按需随时查看/复制 Key（AES-256-GCM 加密保存）、编辑、暂停、轮换或删除（即时作废并中断进行中的传输）。
+- **原生 Komari 2FA 安全保护**：插件直接复用 Komari 账号原生 2FA 校验（完全不接触用户 TOTP 原始密钥）。已开启 Komari 2FA 时，令牌界面的全部操作（新建、显示/复制 Key、编辑、暂停/恢复、轮换、删除）均需通过 2FA 验证，验证一次解锁 5 分钟并支持顶部「立即锁定」；未开启 2FA 时遵循 Komari 原生规则提示并放行，开启后自动生效。
 - **原生 Streamable HTTP MCP (`POST /mcp`)**：直接接入支持 HTTP MCP 的客户端；同时提供可选的本地 `stdio` 桥接与大文件传输助手（`client/`）。
 - **直白的两段式权限模型**：
   1. **① 看监控权限（只读，不影响命令与文件）**——三选一：
@@ -27,8 +28,8 @@
 
 ### 方式一：直接下载 Release 插件包（推荐）
 
-1. 前往本仓库 [Releases](https://github.com/354770288/komari-mcp/releases) 下载最新的 `komari-mcp-4.0.3.zip`。
-2. 登录 Komari 管理后台 → **插件管理** → 上传 `komari-mcp-4.0.3.zip` 并启用插件。
+1. 前往本仓库 [Releases](https://github.com/354770288/komari-mcp/releases) 下载最新的 `komari-mcp-4.0.4.zip`。
+2. 登录 Komari 管理后台 → **插件管理** → 上传 `komari-mcp-4.0.4.zip` 并启用插件。
 3. 批准 3 项最小插件权限：`node`、`allowRoutes`、`allowSystemRPC`（不申请 `allowExec`、`allowListen`、`allowAllFileAccess`、`allowHooks`、`allowHTMLInject`）。
 4. 打开左侧 **MCP 授权** 页面（包含 **令牌与权限 / 审计日志 / 系统设置** 三个标签页），创建专用令牌并勾选允许操作的节点与能力。
 
@@ -39,7 +40,7 @@
 ```bash
 npm run check
 npm test
-npm run build   # 校验清单并生成 dist/komari-mcp-4.0.3.zip 及 .sha256
+npm run build   # 校验清单并生成 dist/komari-mcp-4.0.4.zip 及 .sha256
 ```
 
 ## 客户端接入示例

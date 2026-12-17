@@ -75,12 +75,39 @@ function getHeader(req, name) {
   const key = String(name).toLowerCase();
   const val = req.headers[key];
   if (Array.isArray(val)) {
+    if (key === "cookie") {
+      return val.map((v) => String(v || "").trim()).filter(Boolean).join("; ");
+    }
     return val.length > 0 ? String(val[0] || "") : "";
   }
   if (val === undefined || val === null) {
     return "";
   }
   return String(val);
+}
+
+function getCookieValue(req, cookieName) {
+  const raw = getHeader(req, "cookie");
+  if (!raw || !cookieName) {
+    return "";
+  }
+  const parts = raw.split(";");
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i].trim();
+    if (!part) continue;
+    const eq = part.indexOf("=");
+    if (eq <= 0) continue;
+    const name = part.slice(0, eq).trim();
+    if (name === cookieName) {
+      const val = part.slice(eq + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch (_err) {
+        return val;
+      }
+    }
+  }
+  return "";
 }
 
 function parseBearerToken(req) {
@@ -307,6 +334,7 @@ module.exports = {
   timingSafeEqualStr,
   canonicalJson,
   getHeader,
+  getCookieValue,
   parseBearerToken,
   parsePathname,
   parseQuery,

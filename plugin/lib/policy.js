@@ -208,7 +208,7 @@ function generatePlaintextToken() {
   };
 }
 
-function createTokenRecord(input, createdBy) {
+function createTokenRecord(input, createdBy, encryptFn) {
   const name = String((input && input.name) || "").trim();
   if (!name || name.length > 128) {
     throw new Error("Token name is required (1-128 chars)");
@@ -245,6 +245,7 @@ function createTokenRecord(input, createdBy) {
     description: String((input && input.description) || "").trim().slice(0, 500),
     token_prefix: generated.token_prefix,
     token_hash: generated.token_hash,
+    token_encrypted: typeof encryptFn === "function" ? encryptFn(generated.plaintext) : null,
     enabled: input && typeof input.enabled === "boolean" ? input.enabled : true,
     revoked_at: null,
     created_at: nowIso(),
@@ -338,6 +339,7 @@ function sanitizeTokenForAdmin(rawToken) {
     name: token.name,
     description: token.description || "",
     token_prefix: token.token_prefix,
+    can_reveal: Boolean(token.token_encrypted),
     status,
     enabled: token.enabled,
     revoked_at: token.revoked_at,

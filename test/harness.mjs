@@ -48,7 +48,10 @@ export async function createKomariTestEnv(options = {}) {
     privateSite: Boolean(options.privateSite),
     komariApiKey: options.komariApiKey !== undefined ? options.komariApiKey : "komari-super-secret-admin-key-9999",
     adminSession: "admin-session-cookie-xyz",
+    adminSession2: "admin-session-cookie-second",
     guestSession: "guest-session-cookie-123",
+    twoFactorCode: options.twoFactorCode !== undefined ? String(options.twoFactorCode) : "",
+    disableStartupConfigRpc: Boolean(options.disableStartupConfigRpc),
     nodes: {
       "node-web-1": {
         uuid: "node-web-1",
@@ -369,7 +372,7 @@ export async function createKomariTestEnv(options = {}) {
     const cookie = String(req.headers.cookie || "");
     const m = /(?:^|;\s*)session_token=([^;]+)/.exec(cookie);
     if (m) {
-      if (m[1] === state.adminSession) {
+      if (m[1] === state.adminSession || m[1] === state.adminSession2) {
         return { type: "user", roles: ["admin"], user_uuid: "admin-user-1", client_uuid: "", is_api_key: false };
       }
       if (m[1] === state.guestSession) {
@@ -392,6 +395,88 @@ export async function createKomariTestEnv(options = {}) {
     if (urlObj.pathname === "/ping") {
       res.writeHead(200, { "Content-Type": "text/plain" });
       res.end("pong");
+      return true;
+    }
+
+    // Faithfully replicate Komari public:getMe (/api/me)
+    if (urlObj.pathname === "/api/me" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (principal.type === "user" && principal.roles.includes("admin")) {
+        res.end(
+          JSON.stringify({
+            username: "admin",
+            logged_in: true,
+            uuid: principal.user_uuid,
+            sso_type: "",
+            sso_id: "",
+            "2fa_enabled": Boolean(state.twoFactorCode),
+          })
+        );
+      } else {
+        res.end(JSON.stringify({ username: "Guest", logged_in: false }));
+      }
+      return true;
+    }
+
+    // Faithfully replicate Komari /api/rpc2 sensitive 2FA gate (transport.go + AuthSensitive.go)
+    if (urlObj.pathname === "/api/rpc2" && req.method === "POST") {
+      const raw = await readRawBody(req);
+      let rpcReq = {};
+      try {
+        rpcReq = JSON.parse(raw.toString("utf8") || "{}");
+      } catch (_err) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }));
+        return true;
+      }
+      const id = rpcReq.id ?? null;
+      const method = String(rpcReq.method || "");
+      const params = rpcReq.params && typeof rpcReq.params === "object" ? rpcReq.params : {};
+      res.writeHead(200, { "Content-Type": "application/json" });
+      if (!principal.roles.includes("admin")) {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32040, message: "Unauthenticated" } }));
+        return true;
+      }
+      if (method === "admin:getAgentStartupConfig" && state.disableStartupConfigRpc) {
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }));
+        return true;
+      }
+      const isSensitive = method === "admin:getAgentStartupConfig" || method === "admin:exec";
+      if (isSensitive && !principal.is_api_key && state.twoFactorCode) {
+        const code = String(
+          params["2fa_code"] ||
+            params.two_factor_code ||
+            params.otp ||
+            req.headers["x-2fa-code"] ||
+            req.headers["x-two-factor-code"] ||
+            ""
+        ).trim();
+        if (!code) {
+          res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32041, message: "2FA code is required" } }));
+          return true;
+        }
+        if (code !== state.twoFactorCode) {
+          res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32041, message: "Invalid 2FA code" } }));
+          return true;
+        }
+      }
+      if (method === "admin:getAgentStartupConfig") {
+        if (!String(params.uuid || "").trim()) {
+          res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32602, message: "uuid is required" } }));
+          return true;
+        }
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result: {} }));
+        return true;
+      }
+      if (method === "admin:exec") {
+        if (!String(params.command || "").trim()) {
+          res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32602, message: "Command cannot be empty" } }));
+          return true;
+        }
+        res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { task_id: "unexpected" } }));
+        return true;
+      }
+      res.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } }));
       return true;
     }
 
@@ -591,6 +676,7 @@ export async function createKomariTestEnv(options = {}) {
         p.startsWith("/ping") ||
         p.startsWith("/api/public") ||
         p.startsWith("/api/login") ||
+        p.startsWith("/api/me") ||
         p.startsWith("/api/admin") ||
         p.startsWith("/api/clients/") ||
         p.startsWith("/api/preview/") ||

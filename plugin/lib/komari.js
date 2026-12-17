@@ -396,6 +396,147 @@ class KomariBridge {
     const envelope = await resp.json();
     return (envelope && envelope.data) || { cancelled: true };
   }
+
+  // --- Native Komari 2FA Verification (Zero Secret Exposure, Zero Side Effects) ---
+
+  getInternalBaseUrl() {
+    const settings = this.store.getSettings();
+    return String(settings.internal_base_url || "http://127.0.0.1:25774").replace(/\/+$/, "");
+  }
+
+  async getAdminTwoFactorStatus(cookieHeader) {
+    const cookie = String(cookieHeader || "").trim();
+    if (!cookie) {
+      return {
+        ok: false,
+        enabled: true,
+        session_expired: true,
+        error: "缺少 Komari 管理员登录会话 Cookie，请重新登录后台",
+      };
+    }
+    const baseUrl = this.getInternalBaseUrl();
+    try {
+      const resp = await fetch(`${baseUrl}/api/me`, {
+        method: "GET",
+        headers: { Cookie: cookie },
+      });
+      if (!resp.ok) {
+        return {
+          ok: false,
+          enabled: true,
+          error: `查询 Komari 2FA 状态失败（HTTP ${resp.status}），请检查「系统设置 → 内部回环地址」`,
+        };
+      }
+      const data = await resp.json().catch(() => null);
+      if (!data || data.logged_in !== true) {
+        return {
+          ok: false,
+          enabled: true,
+          session_expired: true,
+          error: "Komari 管理员会话已失效，请刷新页面重新登录",
+        };
+      }
+      return {
+        ok: true,
+        enabled: Boolean(data["2fa_enabled"]),
+        username: String(data.username || ""),
+        uuid: String(data.uuid || ""),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        enabled: true,
+        error: `无法通过内部回环地址（${baseUrl}）查询 Komari 2FA 状态：${err.message}`,
+      };
+    }
+  }
+
+  async probeSensitiveRpc2(baseUrl, cookie, code, method, params) {
+    const resp = await fetch(`${baseUrl}/api/rpc2`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: cookie,
+        "X-2FA-Code": code,
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params,
+      }),
+    });
+    const body = await resp.json().catch(() => null);
+    return { httpStatus: resp.status, body };
+  }
+
+  async verifyAdminTwoFactorCode(cookieHeader, rawCode) {
+    const cookie = String(cookieHeader || "").trim();
+    if (!cookie) {
+      return {
+        ok: false,
+        status: 401,
+        code: "SESSION_EXPIRED",
+        error: "缺少 Komari 管理员登录会话 Cookie，请重新登录后台",
+      };
+    }
+    const code = String(rawCode || "").replace(/[\s-]+/g, "");
+    if (!/^\d{6}$/.test(code)) {
+      return {
+        ok: false,
+        status: 401,
+        code: "INVALID_2FA_CODE",
+        error: "请输入 6 位数字 2FA 动态验证码",
+      };
+    }
+
+    const baseUrl = this.getInternalBaseUrl();
+    try {
+      // Delegate TOTP check to Komari's native VerifySensitive2FACore using a
+      // sensitive RPC method with empty params so it fails fast on InvalidParams
+      // (-32602) ONLY after 2FA passes — zero agent calls, zero tasks, zero audit spam.
+      let probe = await this.probeSensitiveRpc2(baseUrl, cookie, code, "admin:getAgentStartupConfig", { uuid: "" });
+      if (probe.body && probe.body.error && probe.body.error.code === -32601) {
+        // Fallback for Komari builds without getAgentStartupConfig: admin:exec
+        // with empty command also returns -32602 immediately after VerifySensitive2FACore.
+        probe = await this.probeSensitiveRpc2(baseUrl, cookie, code, "admin:exec", { command: "", clients: [] });
+      }
+
+      const rpcErr = probe.body && probe.body.error;
+      if (rpcErr && rpcErr.code === -32602) {
+        return { ok: true };
+      }
+      if (rpcErr && rpcErr.code === -32041) {
+        return {
+          ok: false,
+          status: 401,
+          code: "INVALID_2FA_CODE",
+          error: "Komari 2FA 验证码错误或已过期，请核对后重试",
+        };
+      }
+      if (rpcErr && rpcErr.code === -32040) {
+        return {
+          ok: false,
+          status: 401,
+          code: "SESSION_EXPIRED",
+          error: "Komari 管理员会话已失效，请刷新页面重新登录",
+        };
+      }
+      return {
+        ok: false,
+        status: 502,
+        code: "TWO_FA_CHECK_FAILED",
+        error: `Komari 2FA 校验异常：${(rpcErr && rpcErr.message) || `HTTP ${probe.httpStatus}`}`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: 503,
+        code: "TWO_FA_UNAVAILABLE",
+        error: `无法通过内部回环地址（${baseUrl}）校验 Komari 2FA：${err.message}`,
+      };
+    }
+  }
 }
 
 module.exports = {

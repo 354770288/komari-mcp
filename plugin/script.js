@@ -70,7 +70,7 @@ async function load() {
   });
 
   console.log(
-    `[komari-mcp] v4.0.3 loaded (tokens=${store.listTokens().length}, enabled=${store.getSettings().enabled}, storage=${store.storageDir})`
+    `[komari-mcp] v4.0.4 loaded (tokens=${store.listTokens().length}, enabled=${store.getSettings().enabled}, storage=${store.storageDir})`
   );
 }
 
@@ -84,6 +84,7 @@ async function unload() {
     }
     runtimeState.store.transfers.clear();
     runtimeState.store.uploadSessions.clear();
+    runtimeState.store.twoFaUnlocks.clear();
   }
   runtimeState = null;
   console.log("[komari-mcp] unloaded");

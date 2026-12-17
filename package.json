@@ -1,6 +1,6 @@
 {
   "name": "komari-mcp-plugin",
-  "version": "4.0.3",
+  "version": "4.0.4",
   "private": true,
   "license": "MIT",
   "description": "Komari MCP 4.0 server-side authorized MCP plugin and optional local transfer/stdio helpers",

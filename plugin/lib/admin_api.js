@@ -1,7 +1,10 @@
 "use strict";
 
 const {
+  sha256Hex,
+  timingSafeEqualStr,
   getHeader,
+  getCookieValue,
   parseQuery,
   extractPathSuffix,
   parseJsonBody,
@@ -93,9 +96,96 @@ class AdminApiHandler {
     server.route("PUT", "/api/admin/mcp/tokens/:id", (req, res) => this.handleUpdateToken(req, res));
     server.route("DELETE", "/api/admin/mcp/tokens/:id", (req, res) => this.handleDeleteToken(req, res));
     server.route("POST", "/api/admin/mcp/tokens/:id/rotate", (req, res) => this.handleRotateToken(req, res));
+    server.route("POST", "/api/admin/mcp/tokens/:id/reveal", (req, res) => this.handleRevealToken(req, res));
+    server.route("POST", "/api/admin/mcp/2fa/verify", (req, res) => this.handleVerifyTwoFactor(req, res));
+    server.route("POST", "/api/admin/mcp/2fa/lock", (req, res) => this.handleLockTwoFactor(req, res));
     server.route("GET", "/api/admin/mcp/audit", (req, res) => this.handleQueryAudit(req, res));
     server.route("PUT", "/api/admin/mcp/settings", (req, res) => this.handleUpdateSettings(req, res));
     server.route("POST", "/api/admin/mcp/settings/test-transfer", (req, res) => this.handleTestTransfer(req, res));
+  }
+
+  buildAdminSessionKey(req, admin) {
+    const sessionToken = getCookieValue(req, "session_token") || getHeader(req, "cookie") || "nosess";
+    return sha256Hex(`${(admin && admin.user_uuid) || "admin"}:${sessionToken}`);
+  }
+
+  async requireTokenTwoFactor(req, res, admin) {
+    const cookieHeader = getHeader(req, "cookie");
+    const status = await this.komari.getAdminTwoFactorStatus(cookieHeader);
+    if (!status.ok) {
+      sendJson(res, status.session_expired ? 401 : 503, {
+        status: "error",
+        code: status.session_expired ? "SESSION_EXPIRED" : "TWO_FA_UNAVAILABLE",
+        error: status.error,
+      });
+      return null;
+    }
+
+    const sessionKey = this.buildAdminSessionKey(req, admin);
+    if (!status.enabled) {
+      return { required: false, unlocked: true, komari_2fa_enabled: false, sessionKey };
+    }
+
+    const unlockState = this.store.getTwoFactorUnlock(sessionKey);
+    if (unlockState.unlocked) {
+      return Object.assign({ required: true, komari_2fa_enabled: true, sessionKey }, unlockState);
+    }
+
+    // Also accept an inline X-2FA-Code header for single-step API callers
+    const headerCode = getHeader(req, "x-2fa-code") || getHeader(req, "x-two-factor-code");
+    if (headerCode && headerCode.trim()) {
+      const rl = this.store.checkTwoFactorRateLimit(admin.user_uuid);
+      if (!rl.allowed) {
+        sendJson(res, 429, {
+          status: "error",
+          code: "TWO_FA_RATE_LIMITED",
+          two_fa_required: true,
+          error: `2FA 验证失败次数过多，请 ${rl.retry_after_seconds} 秒后再试`,
+        });
+        return null;
+      }
+      const verify = await this.komari.verifyAdminTwoFactorCode(cookieHeader, headerCode);
+      if (!verify.ok) {
+        if (verify.code === "INVALID_2FA_CODE") {
+          this.store.recordTwoFactorFailure(admin.user_uuid);
+        }
+        this.store.addAudit({
+          actor_type: "admin",
+          actor_id: admin.user_uuid,
+          actor_name: "admin",
+          remote_ip: admin.remote_ip,
+          action: "admin_2fa_failed",
+          decision: "deny",
+          summary: `Komari 2FA verification failed (${verify.code || "INVALID_2FA_CODE"})`,
+        });
+        sendJson(res, verify.status || 401, {
+          status: "error",
+          code: verify.code || "INVALID_2FA_CODE",
+          two_fa_required: true,
+          error: verify.error,
+        });
+        return null;
+      }
+      const granted = this.store.grantTwoFactorUnlock(sessionKey, admin.user_uuid);
+      this.store.addAudit({
+        actor_type: "admin",
+        actor_id: admin.user_uuid,
+        actor_name: "admin",
+        remote_ip: admin.remote_ip,
+        action: "admin_2fa_unlock",
+        decision: "info",
+        summary: `Unlocked MCP token operations via Komari 2FA for ${granted.unlock_ttl_seconds}s`,
+      });
+      return Object.assign({ required: true, komari_2fa_enabled: true, sessionKey }, granted);
+    }
+
+    sendJson(res, 401, {
+      status: "error",
+      code: "TWO_FA_REQUIRED",
+      two_fa_required: true,
+      error: "当前令牌操作需要 Komari 2FA 验证（验证一次后 5 分钟内免重复输入）",
+    });
+    return null;
   }
 
   async abortActiveUploadsForToken(tokenId, reason) {
@@ -114,13 +204,22 @@ class AdminApiHandler {
     const settings = this.store.getSettings();
     const baseUrl = inferPublicBaseUrl(req, settings.public_base_url);
     const tokens = this.store.listTokens().map(sanitizeTokenForAdmin);
-    const version = await this.komari.getVersion().catch(() => null);
-    const transferAuth = await this.komari.resolveInternalTransferAuth(false).catch(() => ({ apiKey: "", source: "none" }));
+    const [version, transferAuth, twoFaStatus] = await Promise.all([
+      this.komari.getVersion().catch(() => null),
+      this.komari.resolveInternalTransferAuth(false).catch(() => ({ apiKey: "", source: "none" })),
+      this.komari.getAdminTwoFactorStatus(getHeader(req, "cookie")).catch((err) => ({
+        ok: false,
+        enabled: true,
+        error: err.message,
+      })),
+    ]);
+    const sessionKey = this.buildAdminSessionKey(req, admin);
+    const unlockState = this.store.getTwoFactorUnlock(sessionKey);
 
     return sendJson(res, 200, {
       status: "success",
       data: {
-        version: "4.0.3",
+        version: "4.0.4",
         komari_version: version,
         mcp_endpoint: `${baseUrl}/mcp`,
         public_base_url_inferred: baseUrl,
@@ -129,6 +228,15 @@ class AdminApiHandler {
         policy_version: this.store.state.policy_version || 1,
         transfer_key_source: transferAuth.source || "none",
         transfer_key_configured: Boolean(transferAuth.apiKey),
+        two_fa: {
+          komari_2fa_enabled: twoFaStatus.ok ? twoFaStatus.enabled : true,
+          check_ok: Boolean(twoFaStatus.ok),
+          check_error: twoFaStatus.ok ? "" : twoFaStatus.error || "",
+          unlocked: twoFaStatus.ok && !twoFaStatus.enabled ? true : unlockState.unlocked,
+          expires_at: unlockState.expires_at,
+          remaining_seconds: unlockState.remaining_seconds,
+          unlock_ttl_seconds: unlockState.unlock_ttl_seconds,
+        },
         stats: {
           total_tokens: tokens.length,
           active_tokens: tokens.filter((t) => t.status === "active").length,
@@ -184,10 +292,14 @@ class AdminApiHandler {
   async handleCreateToken(req, res) {
     const admin = requireHumanAdmin(req, res, true);
     if (!admin) return;
+    const twoFa = await this.requireTokenTwoFactor(req, res, admin);
+    if (!twoFa) return;
     const parsed = parseJsonBody(req);
     if (!parsed.ok) return sendJson(res, 400, { status: "error", error: parsed.error });
     try {
-      const { record, plaintext } = createTokenRecord(parsed.data, admin.user_uuid);
+      const { record, plaintext } = createTokenRecord(parsed.data, admin.user_uuid, (plain) =>
+        this.store.encryptSecret(plain)
+      );
       this.store.saveToken(record);
       this.store.addAudit({
         actor_type: "admin",
@@ -213,6 +325,8 @@ class AdminApiHandler {
   async handleUpdateToken(req, res) {
     const admin = requireHumanAdmin(req, res, true);
     if (!admin) return;
+    const twoFa = await this.requireTokenTwoFactor(req, res, admin);
+    if (!twoFa) return;
     const id = extractPathSuffix(req.url, "/api/admin/mcp/tokens/");
     const existing = this.store.getTokenById(id);
     if (!existing) return sendJson(res, 404, { status: "error", error: "Token not found" });
@@ -246,6 +360,8 @@ class AdminApiHandler {
   async handleRotateToken(req, res) {
     const admin = requireHumanAdmin(req, res, true);
     if (!admin) return;
+    const twoFa = await this.requireTokenTwoFactor(req, res, admin);
+    if (!twoFa) return;
     const id = extractPathSuffix(req.url, "/api/admin/mcp/tokens/");
     const existing = this.store.getTokenById(id);
     if (!existing) return sendJson(res, 404, { status: "error", error: "Token not found" });
@@ -256,6 +372,7 @@ class AdminApiHandler {
     const rotated = Object.assign({}, existing, {
       token_prefix: generated.token_prefix,
       token_hash: generated.token_hash,
+      token_encrypted: this.store.encryptSecret(generated.plaintext),
       updated_at: nowIso(),
     });
     this.store.saveToken(rotated);
@@ -279,9 +396,154 @@ class AdminApiHandler {
     });
   }
 
+  async handleRevealToken(req, res) {
+    const admin = requireHumanAdmin(req, res, true);
+    if (!admin) return;
+    const twoFa = await this.requireTokenTwoFactor(req, res, admin);
+    if (!twoFa) return;
+    const id = extractPathSuffix(req.url, "/api/admin/mcp/tokens/");
+    const existing = this.store.getTokenById(id);
+    if (!existing) return sendJson(res, 404, { status: "error", error: "Token not found" });
+    if (existing.revoked_at) {
+      return sendJson(res, 409, { status: "error", error: "已吊销的令牌不可查看 Key" });
+    }
+    if (!existing.token_encrypted) {
+      return sendJson(res, 409, {
+        status: "error",
+        code: "TOKEN_NOT_REVEALABLE",
+        error: "该令牌由旧版本创建，仅保存了 SHA-256 哈希；点击「轮换」生成新 Key 后即可支持查看与复制",
+      });
+    }
+    const plaintext = this.store.decryptSecret(existing.token_encrypted);
+    if (!plaintext || !timingSafeEqualStr(sha256Hex(plaintext), existing.token_hash)) {
+      return sendJson(res, 409, {
+        status: "error",
+        code: "TOKEN_DECRYPT_FAILED",
+        error: "令牌密文无法解密或主密钥已变更，请点击「轮换」重新签发新 Key",
+      });
+    }
+    this.store.addAudit({
+      actor_type: "admin",
+      actor_id: admin.user_uuid,
+      actor_name: "admin",
+      remote_ip: admin.remote_ip,
+      action: "token_reveal",
+      decision: "info",
+      summary: `Revealed full key for token "${existing.name}" (${existing.token_prefix})`,
+    });
+    return sendJson(res, 200, {
+      status: "success",
+      data: {
+        token: sanitizeTokenForAdmin(existing),
+        plaintext,
+      },
+    });
+  }
+
+  async handleVerifyTwoFactor(req, res) {
+    const admin = requireHumanAdmin(req, res, true);
+    if (!admin) return;
+    const cookieHeader = getHeader(req, "cookie");
+    const status = await this.komari.getAdminTwoFactorStatus(cookieHeader);
+    if (!status.ok) {
+      return sendJson(res, status.session_expired ? 401 : 503, {
+        status: "error",
+        code: status.session_expired ? "SESSION_EXPIRED" : "TWO_FA_UNAVAILABLE",
+        error: status.error,
+      });
+    }
+    const sessionKey = this.buildAdminSessionKey(req, admin);
+    if (!status.enabled) {
+      return sendJson(res, 200, {
+        status: "success",
+        data: {
+          komari_2fa_enabled: false,
+          unlocked: true,
+          expires_at: null,
+          remaining_seconds: 0,
+          unlock_ttl_seconds: this.store.getTwoFactorUnlock(sessionKey).unlock_ttl_seconds,
+        },
+      });
+    }
+
+    const rl = this.store.checkTwoFactorRateLimit(admin.user_uuid);
+    if (!rl.allowed) {
+      return sendJson(res, 429, {
+        status: "error",
+        code: "TWO_FA_RATE_LIMITED",
+        two_fa_required: true,
+        error: `2FA 验证失败次数过多，请 ${rl.retry_after_seconds} 秒后再试`,
+      });
+    }
+
+    const parsed = parseJsonBody(req);
+    if (!parsed.ok) return sendJson(res, 400, { status: "error", error: parsed.error });
+    const code =
+      (parsed.data && (parsed.data.code || parsed.data["2fa_code"] || parsed.data.otp)) ||
+      getHeader(req, "x-2fa-code") ||
+      getHeader(req, "x-two-factor-code") ||
+      "";
+
+    const verify = await this.komari.verifyAdminTwoFactorCode(cookieHeader, code);
+    if (!verify.ok) {
+      if (verify.code === "INVALID_2FA_CODE") {
+        this.store.recordTwoFactorFailure(admin.user_uuid);
+      }
+      this.store.addAudit({
+        actor_type: "admin",
+        actor_id: admin.user_uuid,
+        actor_name: "admin",
+        remote_ip: admin.remote_ip,
+        action: "admin_2fa_failed",
+        decision: "deny",
+        summary: `Komari 2FA verification failed (${verify.code || "INVALID_2FA_CODE"})`,
+      });
+      return sendJson(res, verify.status || 401, {
+        status: "error",
+        code: verify.code || "INVALID_2FA_CODE",
+        two_fa_required: true,
+        error: verify.error,
+      });
+    }
+
+    const granted = this.store.grantTwoFactorUnlock(sessionKey, admin.user_uuid);
+    this.store.addAudit({
+      actor_type: "admin",
+      actor_id: admin.user_uuid,
+      actor_name: "admin",
+      remote_ip: admin.remote_ip,
+      action: "admin_2fa_unlock",
+      decision: "info",
+      summary: `Unlocked MCP token operations via Komari 2FA for ${granted.unlock_ttl_seconds}s`,
+    });
+    return sendJson(res, 200, {
+      status: "success",
+      data: Object.assign({ komari_2fa_enabled: true }, granted),
+    });
+  }
+
+  async handleLockTwoFactor(req, res) {
+    const admin = requireHumanAdmin(req, res, true);
+    if (!admin) return;
+    const sessionKey = this.buildAdminSessionKey(req, admin);
+    const locked = this.store.revokeTwoFactorUnlock(sessionKey);
+    this.store.addAudit({
+      actor_type: "admin",
+      actor_id: admin.user_uuid,
+      actor_name: "admin",
+      remote_ip: admin.remote_ip,
+      action: "admin_2fa_lock",
+      decision: "info",
+      summary: "Manually locked MCP 2FA session",
+    });
+    return sendJson(res, 200, { status: "success", data: locked });
+  }
+
   async handleDeleteToken(req, res) {
     const admin = requireHumanAdmin(req, res, true);
     if (!admin) return;
+    const twoFa = await this.requireTokenTwoFactor(req, res, admin);
+    if (!twoFa) return;
     const id = extractPathSuffix(req.url, "/api/admin/mcp/tokens/");
     const existing = this.store.getTokenById(id);
     if (!existing) return sendJson(res, 404, { status: "error", error: "Token not found" });

@@ -20,3 +20,5 @@ Thumbs.db
 .data/
 komari-mcp-state.json
 komari-mcp-state.json.*
+komari-mcp-vault.key
+komari-mcp-vault.key.*

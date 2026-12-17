@@ -66,7 +66,7 @@ test("Stdio bridge E2E (initialize, tools/list, komari_local_upload & komari_loc
 
     try {
       const init = await rpc(1, "initialize", { protocolVersion: "2025-03-26", clientInfo: { name: "stdio-test" } });
-      assert.equal(init.result.serverInfo.version, "4.0.3");
+      assert.equal(init.result.serverInfo.version, "4.0.4");
 
       const listed = await rpc(2, "tools/list", {});
       const names = listed.result.tools.map((t) => t.name);
@@ -175,9 +175,9 @@ test("Seamless 4.0.0 -> 4.0.1 state migration, file_write includes chmod/delete,
   }
 });
 
-test("Manifest 4.0.3 conforms to Komari plugin constraints", () => {
+test("Manifest 4.0.4 conforms to Komari plugin constraints", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "komari-plugin.json"), "utf8"));
-  assert.equal(manifest.version, "4.0.3");
+  assert.equal(manifest.version, "4.0.4");
   assert.match(manifest.short, /^[A-Za-z0-9_-]+$/);
   assert.equal(manifest.permissions.node, true);
   assert.equal(manifest.permissions.allowRoutes, true);

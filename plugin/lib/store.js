@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { randomId, nowIso } = require("./utils");
@@ -7,6 +8,10 @@ const { migrateTokenRecord } = require("./policy");
 
 const STATE_VERSION = 2;
 const STATE_FILENAME = "komari-mcp-state.json";
+const VAULT_KEY_FILENAME = "komari-mcp-vault.key";
+const TWO_FA_UNLOCK_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const TWO_FA_FAIL_WINDOW_MS = 5 * 60 * 1000;
+const TWO_FA_MAX_FAILS = 10;
 
 const DEFAULT_SETTINGS = {
   enabled: true,
@@ -38,6 +43,8 @@ class StateStore {
       (typeof globalThis.__storageDir__ === "string" && globalThis.__storageDir__) ||
       path.join(__dirname, "..", ".data");
     this.statePath = path.join(this.storageDir, STATE_FILENAME);
+    this.vaultKeyPath = path.join(this.storageDir, VAULT_KEY_FILENAME);
+    this.vaultKeyBuf = null;
     this.state = createEmptyState();
     this.corrupted = false;
     this.corruptionError = "";
@@ -46,6 +53,154 @@ class StateStore {
     this.transfers = new Map(); // ticketId -> transferTicket
     this.uploadSessions = new Map(); // sessionId -> uploadSessionState
     this.rateWindows = new Map(); // tokenId -> number[] timestamps (ms)
+    this.twoFaUnlocks = new Map(); // sessionKey -> { user_uuid, unlocked_at_ms, expires_at_ms }
+    this.twoFaFailWindows = new Map(); // userUuid -> number[] failure timestamps (ms)
+  }
+
+  ensureVaultKey() {
+    if (this.vaultKeyBuf && this.vaultKeyBuf.length === 32) {
+      return this.vaultKeyBuf;
+    }
+    if (!fs.existsSync(this.storageDir)) {
+      fs.mkdirSync(this.storageDir, { recursive: true });
+    }
+    if (fs.existsSync(this.vaultKeyPath)) {
+      const hex = String(fs.readFileSync(this.vaultKeyPath, "utf8") || "").trim();
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        this.vaultKeyBuf = Buffer.from(hex, "hex");
+        return this.vaultKeyBuf;
+      }
+    }
+    const generated = crypto.randomBytes(32);
+    const hex = generated.toString("hex");
+    const tmpPath = path.join(this.storageDir, `${VAULT_KEY_FILENAME}.tmp.${randomId("", 4)}`);
+    fs.writeFileSync(tmpPath, `${hex}\n`, "utf8");
+    try {
+      fs.chmodSync(tmpPath, 0o600);
+    } catch (_chmodErr) {
+      // Best-effort permission hardening
+    }
+    try {
+      fs.renameSync(tmpPath, this.vaultKeyPath);
+    } catch (_renameErr) {
+      fs.writeFileSync(this.vaultKeyPath, `${hex}\n`, "utf8");
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch (_unlinkErr) {
+        // ignore
+      }
+    }
+    try {
+      fs.chmodSync(this.vaultKeyPath, 0o600);
+    } catch (_chmodErr) {
+      // ignore
+    }
+    this.vaultKeyBuf = generated;
+    return this.vaultKeyBuf;
+  }
+
+  encryptSecret(plaintext) {
+    if (typeof plaintext !== "string" || !plaintext) {
+      return null;
+    }
+    const key = this.ensureVaultKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+    const enc = Buffer.concat([cipher.update(Buffer.from(plaintext, "utf8")), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `v1:${iv.toString("hex")}:${tag.toString("hex")}:${enc.toString("hex")}`;
+  }
+
+  decryptSecret(envelope) {
+    if (typeof envelope !== "string" || !envelope.startsWith("v1:")) {
+      return null;
+    }
+    const parts = envelope.split(":");
+    if (parts.length !== 4) {
+      return null;
+    }
+    try {
+      const iv = Buffer.from(parts[1], "hex");
+      const tag = Buffer.from(parts[2], "hex");
+      const ciphertext = Buffer.from(parts[3], "hex");
+      if (iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+        return null;
+      }
+      const key = this.ensureVaultKey();
+      const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+      decipher.setAuthTag(tag);
+      const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+      return plain.toString("utf8");
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  getTwoFactorUnlock(sessionKey) {
+    if (!sessionKey) {
+      return { unlocked: false, expires_at: null, remaining_seconds: 0, unlock_ttl_seconds: Math.floor(TWO_FA_UNLOCK_TTL_MS / 1000) };
+    }
+    const entry = this.twoFaUnlocks.get(sessionKey);
+    const now = Date.now();
+    if (!entry || entry.expires_at_ms <= now) {
+      if (entry) this.twoFaUnlocks.delete(sessionKey);
+      return { unlocked: false, expires_at: null, remaining_seconds: 0, unlock_ttl_seconds: Math.floor(TWO_FA_UNLOCK_TTL_MS / 1000) };
+    }
+    return {
+      unlocked: true,
+      expires_at: new Date(entry.expires_at_ms).toISOString(),
+      remaining_seconds: Math.max(1, Math.ceil((entry.expires_at_ms - now) / 1000)),
+      unlock_ttl_seconds: Math.floor(TWO_FA_UNLOCK_TTL_MS / 1000),
+    };
+  }
+
+  grantTwoFactorUnlock(sessionKey, userUuid, ttlMs) {
+    const duration = typeof ttlMs === "number" && ttlMs > 0 ? ttlMs : TWO_FA_UNLOCK_TTL_MS;
+    const now = Date.now();
+    const expiresAtMs = now + duration;
+    this.twoFaUnlocks.set(sessionKey, {
+      user_uuid: userUuid || "admin",
+      unlocked_at_ms: now,
+      expires_at_ms: expiresAtMs,
+    });
+    this.clearTwoFactorFailures(userUuid);
+    return this.getTwoFactorUnlock(sessionKey);
+  }
+
+  revokeTwoFactorUnlock(sessionKey) {
+    if (sessionKey) {
+      this.twoFaUnlocks.delete(sessionKey);
+    }
+    return { unlocked: false, expires_at: null, remaining_seconds: 0, unlock_ttl_seconds: Math.floor(TWO_FA_UNLOCK_TTL_MS / 1000) };
+  }
+
+  checkTwoFactorRateLimit(userUuid) {
+    const key = String(userUuid || "admin");
+    const now = Date.now();
+    const cutoff = now - TWO_FA_FAIL_WINDOW_MS;
+    let bucket = this.twoFaFailWindows.get(key) || [];
+    bucket = bucket.filter((ts) => ts >= cutoff);
+    this.twoFaFailWindows.set(key, bucket);
+    if (bucket.length >= TWO_FA_MAX_FAILS) {
+      const retryAfter = Math.max(1, Math.ceil((bucket[0] + TWO_FA_FAIL_WINDOW_MS - now) / 1000));
+      return { allowed: false, retry_after_seconds: retryAfter };
+    }
+    return { allowed: true, remaining: TWO_FA_MAX_FAILS - bucket.length };
+  }
+
+  recordTwoFactorFailure(userUuid) {
+    const key = String(userUuid || "admin");
+    const now = Date.now();
+    const cutoff = now - TWO_FA_FAIL_WINDOW_MS;
+    const bucket = (this.twoFaFailWindows.get(key) || []).filter((ts) => ts >= cutoff);
+    bucket.push(now);
+    this.twoFaFailWindows.set(key, bucket);
+  }
+
+  clearTwoFactorFailures(userUuid) {
+    if (userUuid) {
+      this.twoFaFailWindows.delete(String(userUuid));
+    }
   }
 
   init(managedConfig) {
@@ -129,10 +284,12 @@ class StateStore {
       if (managedConfig && typeof managedConfig === "object") {
         this.applyBootstrapManagedConfig(managedConfig, true);
       }
+      this.ensureVaultKey();
       this.save();
       return;
     }
 
+    this.ensureVaultKey();
     if (managedConfig && typeof managedConfig === "object") {
       this.applyBootstrapManagedConfig(managedConfig, false);
     }
@@ -422,6 +579,17 @@ class StateStore {
         this.uploadSessions.delete(sessId);
       }
     }
+    for (const [sk, entry] of this.twoFaUnlocks.entries()) {
+      if (entry.expires_at_ms <= now) {
+        this.twoFaUnlocks.delete(sk);
+      }
+    }
+    const failCutoff = now - TWO_FA_FAIL_WINDOW_MS;
+    for (const [uid, list] of this.twoFaFailWindows.entries()) {
+      const kept = list.filter((ts) => ts >= failCutoff);
+      if (kept.length === 0) this.twoFaFailWindows.delete(uid);
+      else this.twoFaFailWindows.set(uid, kept);
+    }
 
     if (changed && !this.corrupted) {
       try {
@@ -437,4 +605,5 @@ module.exports = {
   StateStore,
   DEFAULT_SETTINGS,
   STATE_VERSION,
+  TWO_FA_UNLOCK_TTL_MS,
 };

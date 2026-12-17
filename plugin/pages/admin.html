@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Komari MCP 4.0.3 服务端授权</title>
+  <title>Komari MCP 4.0.4 服务端授权</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -272,6 +272,30 @@
       padding: 18px 20px;
     }
     .modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .modal.modal-sm { max-width: 440px; }
+    .otp-input {
+      font-family: var(--mono);
+      font-size: 22px;
+      letter-spacing: 8px;
+      text-align: center;
+      padding: 10px 12px;
+    }
+    .key-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin: 6px 0;
+    }
+    .key-box code {
+      flex: 1;
+      font-size: 13px;
+      word-break: break-all;
+      user-select: all;
+    }
     .toast {
       position: fixed;
       bottom: 18px;
@@ -304,13 +328,15 @@
   <div class="container">
     <div class="topbar">
       <div class="brand">
-        <h1>Komari MCP 4.0.3 <span class="pill muted">服务端授权</span></h1>
+        <h1>Komari MCP 4.0.4 <span class="pill muted">服务端授权</span></h1>
         <p>
           MCP 入口：<span id="endpointChip" class="endpoint-chip" title="点击复制">-</span>
           <span id="transferBadge" class="pill muted" style="margin-left:6px;">文件传输检查中...</span>
         </p>
       </div>
       <div class="top-actions">
+        <span id="twoFaPill" class="pill muted hidden"></span>
+        <button id="twoFaActionBtn" class="btn-sm hidden"></button>
         <span id="statusPill" class="pill ok">运行中</span>
         <button id="toggleMasterBtn" class="btn-danger">紧急关闭 MCP</button>
         <button id="refreshAllBtn">刷新</button>
@@ -318,6 +344,7 @@
     </div>
 
     <div id="alertBanner" class="banner danger hidden"></div>
+    <div id="twoFaBanner" class="banner warn hidden"></div>
 
     <div class="tabs">
       <button class="tab-btn active" data-tab="tokens">令牌与权限</button>
@@ -544,26 +571,64 @@
     </div>
   </div>
 
-  <!-- MODAL: SHOW PLAINTEXT TOKEN ONCE -->
+  <!-- MODAL: SHOW / REVEAL PLAINTEXT TOKEN -->
   <div id="secretModal" class="modal-backdrop">
     <div class="modal">
       <div class="card-header">
-        <h3 class="card-title">令牌已生成（明文仅展示这一次！）</h3>
-        <button id="closeSecretModalBtn" class="btn-sm">我已保存</button>
+        <h3 id="secretModalTitle" class="card-title">查看专用令牌 Key</h3>
+        <button id="closeSecretModalBtn" class="btn-sm">关闭</button>
       </div>
-      <div class="banner warn">请立即复制并保存下方专用令牌；关闭窗口后服务端仅保留 SHA-256 摘要，无法再次查看明文。</div>
+      <div id="secretModalBanner" class="banner ok"></div>
       <div class="field">
         <label>专用令牌 (Bearer Token)</label>
-        <pre id="secretPlaintext"></pre>
-        <button id="copySecretBtn" class="btn-primary btn-sm">复制令牌</button>
+        <div class="key-box">
+          <code id="secretPlaintext"></code>
+          <button id="copySecretBtn" class="btn-primary btn-sm" style="white-space:nowrap;">复制 Key</button>
+        </div>
       </div>
       <div class="field">
-        <label>Codex 接入配置 (~/.codex/config.toml)</label>
+        <div class="row-flex" style="justify-content:space-between; margin-bottom:4px;">
+          <label style="margin:0;">Codex 接入配置 (~/.codex/config.toml)</label>
+          <button id="copyCodexBtn" class="btn-sm">复制 Codex 配置</button>
+        </div>
         <pre id="codexSnippet"></pre>
       </div>
       <div class="field">
-        <label>Claude Code 接入配置 (.mcp.json)</label>
+        <div class="row-flex" style="justify-content:space-between; margin-bottom:4px;">
+          <label style="margin:0;">Claude Code 接入配置 (.mcp.json)</label>
+          <button id="copyClaudeBtn" class="btn-sm">复制 Claude 配置</button>
+        </div>
         <pre id="claudeSnippet"></pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: KOMARI 2FA VERIFICATION -->
+  <div id="twoFaModal" class="modal-backdrop">
+    <div class="modal modal-sm">
+      <div class="card-header">
+        <h3 class="card-title">Komari 2FA 安全验证</h3>
+        <button id="closeTwoFaModalBtn" class="btn-sm">取消</button>
+      </div>
+      <p id="twoFaPromptDesc" class="muted" style="margin:0 0 12px;">
+        请输入你的 Komari 管理员 6 位动态验证码。验证通过后将解锁令牌管理操作 <strong>5 分钟</strong>，期间可随时点击顶部「立即锁定」。
+      </p>
+      <div id="twoFaModalError" class="banner danger hidden"></div>
+      <div class="field">
+        <label for="twoFaCodeInput">6 位 2FA 动态码</label>
+        <input
+          id="twoFaCodeInput"
+          class="otp-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          maxlength="6"
+          placeholder="000000"
+        />
+      </div>
+      <div class="modal-footer">
+        <button id="cancelTwoFaBtn">取消</button>
+        <button id="submitTwoFaBtn" class="btn-primary">验证并解锁 5 分钟</button>
       </div>
     </div>
   </div>
@@ -588,6 +653,16 @@
         nodes: [],
         tokens: [],
         editingTokenId: null,
+        twoFa: {
+          komari_2fa_enabled: false,
+          check_ok: true,
+          check_error: "",
+          unlocked: false,
+          expires_at_ms: 0,
+          unlock_ttl_seconds: 300,
+        },
+        twoFaTimer: null,
+        twoFaPendingResolve: null,
       };
 
       function $(id) { return document.getElementById(id); }
@@ -603,7 +678,178 @@
         toast._t = setTimeout(() => { el.style.display = "none"; }, 3200);
       }
 
-      async function api(method, path, body) {
+      async function copyText(text, successMsg) {
+        const str = String(text || "");
+        if (!str) return;
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(str);
+            toast(successMsg || "已复制到剪贴板");
+            return;
+          }
+        } catch (_clipErr) {
+          // Fall through to execCommand fallback (common in HTTP / iframe contexts)
+        }
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = str;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          toast(ok ? (successMsg || "已复制到剪贴板") : "复制失败，请手动选中复制");
+        } catch (_fallbackErr) {
+          toast("复制失败，请手动选中复制");
+        }
+      }
+
+      function syncTwoFaState(info) {
+        if (!info) return;
+        state.twoFa.komari_2fa_enabled = Boolean(info.komari_2fa_enabled);
+        state.twoFa.check_ok = info.check_ok !== false;
+        state.twoFa.check_error = info.check_error || "";
+        state.twoFa.unlock_ttl_seconds = info.unlock_ttl_seconds || 300;
+        if (info.unlocked && info.expires_at) {
+          state.twoFa.unlocked = true;
+          state.twoFa.expires_at_ms = Date.parse(info.expires_at) || (Date.now() + (info.remaining_seconds || 300) * 1000);
+        } else if (!state.twoFa.komari_2fa_enabled) {
+          state.twoFa.unlocked = true;
+          state.twoFa.expires_at_ms = 0;
+        } else {
+          state.twoFa.unlocked = false;
+          state.twoFa.expires_at_ms = 0;
+        }
+        renderTwoFaBar();
+        startTwoFaTicker();
+      }
+
+      function formatMMSS(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+      }
+
+      function isTwoFaCurrentlyUnlocked() {
+        if (!state.twoFa.check_ok) return false;
+        if (!state.twoFa.komari_2fa_enabled) return true;
+        return state.twoFa.unlocked && state.twoFa.expires_at_ms > Date.now();
+      }
+
+      function closeAndWipeSecretModal() {
+        $("secretModal").classList.remove("open");
+        $("secretPlaintext").textContent = "";
+        $("codexSnippet").textContent = "";
+        $("claudeSnippet").textContent = "";
+      }
+
+      function renderTwoFaBar() {
+        const pill = $("twoFaPill");
+        const btn = $("twoFaActionBtn");
+        const banner = $("twoFaBanner");
+
+        if (!state.twoFa.check_ok) {
+          pill.textContent = "2FA 状态异常";
+          pill.className = "pill danger";
+          pill.classList.remove("hidden");
+          btn.classList.add("hidden");
+          banner.className = "banner danger";
+          banner.textContent = "Komari 2FA 状态检查失败：" + (state.twoFa.check_error || "内部回环不可达") + "。出于安全考虑，令牌操作暂不可用，请检查「系统设置 → 内部回环地址」。";
+          banner.classList.remove("hidden");
+          return;
+        }
+
+        if (!state.twoFa.komari_2fa_enabled) {
+          pill.textContent = "Komari 未开 2FA";
+          pill.className = "pill warn";
+          pill.classList.remove("hidden");
+          btn.classList.add("hidden");
+          banner.className = "banner warn";
+          banner.textContent = "提示：你的 Komari 管理员账号尚未开启 2FA。当前按 Komari 原生规则放行操作，建议前往 Komari 账号设置开启 2FA，开启后本页所有令牌操作与显示 Key 将自动启用 2FA 校验。";
+          banner.classList.remove("hidden");
+          return;
+        }
+
+        banner.classList.add("hidden");
+        const remain = Math.ceil((state.twoFa.expires_at_ms - Date.now()) / 1000);
+        if (state.twoFa.unlocked && remain > 0) {
+          pill.textContent = "2FA 已解锁 " + formatMMSS(remain);
+          pill.className = "pill ok";
+          pill.classList.remove("hidden");
+          btn.textContent = "立即锁定";
+          btn.className = "btn-sm";
+          btn.classList.remove("hidden");
+        } else {
+          state.twoFa.unlocked = false;
+          state.twoFa.expires_at_ms = 0;
+          pill.textContent = "令牌操作需 2FA";
+          pill.className = "pill warn";
+          pill.classList.remove("hidden");
+          btn.textContent = "验证 2FA 解锁";
+          btn.className = "btn-sm btn-primary";
+          btn.classList.remove("hidden");
+        }
+      }
+
+      function startTwoFaTicker() {
+        if (state.twoFaTimer) {
+          clearInterval(state.twoFaTimer);
+          state.twoFaTimer = null;
+        }
+        if (state.twoFa.komari_2fa_enabled && state.twoFa.unlocked && state.twoFa.expires_at_ms > Date.now()) {
+          state.twoFaTimer = setInterval(() => {
+            const remain = state.twoFa.expires_at_ms - Date.now();
+            if (remain <= 0) {
+              state.twoFa.unlocked = false;
+              state.twoFa.expires_at_ms = 0;
+              clearInterval(state.twoFaTimer);
+              state.twoFaTimer = null;
+              closeAndWipeSecretModal();
+              renderTwoFaBar();
+              toast("2FA 5 分钟解锁已过期，已自动重新锁定");
+            } else {
+              renderTwoFaBar();
+            }
+          }, 1000);
+        }
+      }
+
+      function promptTwoFactorUnlock(actionLabel) {
+        if (!state.twoFa.check_ok) {
+          toast("Komari 2FA 状态异常：" + (state.twoFa.check_error || "请先检查系统设置"));
+          return Promise.resolve(false);
+        }
+        if (!state.twoFa.komari_2fa_enabled) {
+          return Promise.resolve(true);
+        }
+        if (isTwoFaCurrentlyUnlocked()) {
+          return Promise.resolve(true);
+        }
+        return new Promise((resolve) => {
+          state.twoFaPendingResolve = resolve;
+          $("twoFaPromptDesc").innerHTML =
+            (actionLabel ? "继续执行「<strong>" + esc(actionLabel) + "</strong>」需要 Komari 2FA 验证。" : "请输入 Komari 管理员 6 位 2FA 动态验证码。") +
+            "验证通过后将解锁全部令牌操作 <strong>5 分钟</strong>，期间可随时点击顶部「立即锁定」。";
+          $("twoFaModalError").classList.add("hidden");
+          $("twoFaModalError").textContent = "";
+          $("twoFaCodeInput").value = "";
+          $("twoFaModal").classList.add("open");
+          setTimeout(() => { $("twoFaCodeInput").focus(); }, 30);
+        });
+      }
+
+      function finishTwoFaPrompt(ok) {
+        $("twoFaModal").classList.remove("open");
+        $("twoFaCodeInput").value = "";
+        const resolver = state.twoFaPendingResolve;
+        state.twoFaPendingResolve = null;
+        if (resolver) resolver(Boolean(ok));
+      }
+
+      async function rawApi(method, path, body) {
         const headers = { "X-Komari-MCP-Admin": "1" };
         const opts = { method, credentials: "same-origin", headers };
         if (body !== undefined) {
@@ -613,9 +859,32 @@
         const resp = await fetch(path, opts);
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok || data.status === "error") {
-          throw new Error(data.error || data.message || ("HTTP " + resp.status));
+          const err = new Error(data.error || data.message || ("HTTP " + resp.status));
+          err.status = resp.status;
+          err.code = data.code || "";
+          err.two_fa_required = Boolean(data.two_fa_required);
+          throw err;
         }
         return data.data;
+      }
+
+      async function api(method, path, body, actionLabel) {
+        try {
+          return await rawApi(method, path, body);
+        } catch (err) {
+          if (err && (err.code === "TWO_FA_REQUIRED" || err.two_fa_required) && path !== "/api/admin/mcp/2fa/verify") {
+            state.twoFa.komari_2fa_enabled = true;
+            state.twoFa.unlocked = false;
+            state.twoFa.expires_at_ms = 0;
+            renderTwoFaBar();
+            const ok = await promptTwoFactorUnlock(actionLabel || "令牌操作");
+            if (!ok) {
+              throw new Error("已取消 2FA 验证");
+            }
+            return await rawApi(method, path, body);
+          }
+          throw err;
+        }
       }
 
       function showTab(name) {
@@ -639,6 +908,7 @@
           state.bootstrap = boot;
           state.nodes = nodeRes.nodes || [];
           state.tokens = tokRes.tokens || [];
+          if (boot.two_fa) syncTwoFaState(boot.two_fa);
           renderTopbar();
           renderTokens();
           renderSettingsForm();
@@ -711,7 +981,10 @@
             "<br>过期: " + esc(t.expires_at ? new Date(t.expires_at).toLocaleString() : "永不过期") + "</td>" +
             '<td><div class="row-flex">' +
             (t.status !== "revoked"
-              ? '<button class="btn-sm" data-act="edit" data-id="' + esc(t.id) + '">编辑</button>' +
+              ? '<button class="btn-sm" data-act="reveal" data-id="' + esc(t.id) + '"' +
+                (t.can_reveal ? "" : ' title="旧版令牌仅保存哈希，轮换一次后即可支持查看与复制"') +
+                ">" + (t.can_reveal ? "显示 Key" : "显示 Key(需轮换)") + "</button>" +
+                '<button class="btn-sm" data-act="edit" data-id="' + esc(t.id) + '">编辑</button>' +
                 '<button class="btn-sm" data-act="toggle" data-id="' + esc(t.id) + '">' + (t.enabled ? "暂停" : "恢复") + "</button>" +
                 '<button class="btn-sm" data-act="rotate" data-id="' + esc(t.id) + '">轮换</button>'
               : "") +
@@ -817,8 +1090,18 @@
         $("scopeGroupsWrap").classList.toggle("hidden", mode !== "groups");
       }
 
-      function showPlaintextSecret(plaintext) {
+      function showPlaintextSecret(plaintext, opts) {
+        const info = opts || {};
         const endpoint = (state.bootstrap && state.bootstrap.mcp_endpoint) || (location.origin + "/mcp");
+        if (info.mode === "reveal") {
+          $("secretModalTitle").textContent = "查看专用令牌 Key：" + (info.name || "");
+          $("secretModalBanner").className = "banner ok";
+          $("secretModalBanner").textContent = "已通过验证解密完整 Key（服务端使用 AES-256-GCM 加密保管）。关闭窗口或锁定 2FA 后将立即从页面清除。";
+        } else {
+          $("secretModalTitle").textContent = info.mode === "rotate" ? "令牌 Key 已轮换" : "专用令牌已生成";
+          $("secretModalBanner").className = "banner ok";
+          $("secretModalBanner").textContent = "请复制下方专用令牌配置到 AI 客户端；服务端已使用 AES-256-GCM 加密保存，后续也可在验证 2FA 后点击「显示 Key」再次查看与复制。";
+        }
         $("secretPlaintext").textContent = plaintext;
         $("codexSnippet").textContent =
           '# 先设置环境变量: export KOMARI_MCP_TOKEN="' + plaintext + '"\n' +
@@ -841,9 +1124,61 @@
         btn.addEventListener("click", () => showTab(btn.dataset.tab));
       });
       $("endpointChip").addEventListener("click", () => {
-        navigator.clipboard.writeText($("endpointChip").textContent).then(() => toast("已复制 MCP 入口地址")).catch(() => {});
+        copyText($("endpointChip").textContent, "已复制 MCP 入口地址");
       });
       $("refreshAllBtn").addEventListener("click", () => loadAll().then(() => toast("已刷新")));
+      $("twoFaActionBtn").addEventListener("click", async () => {
+        if (isTwoFaCurrentlyUnlocked() && state.twoFa.komari_2fa_enabled) {
+          try {
+            const locked = await rawApi("POST", "/api/admin/mcp/2fa/lock", {});
+            syncTwoFaState(Object.assign({ komari_2fa_enabled: true, check_ok: true }, locked));
+            closeAndWipeSecretModal();
+            toast("已立即锁定 2FA，后续令牌操作需重新验证");
+          } catch (err) {
+            toast("锁定失败：" + err.message);
+          }
+        } else {
+          const ok = await promptTwoFactorUnlock("解锁令牌管理操作");
+          if (ok) toast("2FA 验证通过，已解锁 5 分钟");
+        }
+      });
+
+      $("closeTwoFaModalBtn").addEventListener("click", () => finishTwoFaPrompt(false));
+      $("cancelTwoFaBtn").addEventListener("click", () => finishTwoFaPrompt(false));
+      async function submitTwoFactorCode() {
+        const code = $("twoFaCodeInput").value.trim();
+        const errBox = $("twoFaModalError");
+        if (!/^\d{6}$/.test(code.replace(/[\s-]+/g, ""))) {
+          errBox.textContent = "请输入 6 位数字 2FA 动态验证码";
+          errBox.classList.remove("hidden");
+          $("twoFaCodeInput").focus();
+          return;
+        }
+        $("submitTwoFaBtn").disabled = true;
+        errBox.classList.add("hidden");
+        try {
+          const res = await rawApi("POST", "/api/admin/mcp/2fa/verify", { code });
+          syncTwoFaState(Object.assign({ check_ok: true }, res));
+          finishTwoFaPrompt(true);
+        } catch (err) {
+          errBox.textContent = err.message || "2FA 验证失败";
+          errBox.classList.remove("hidden");
+          $("twoFaCodeInput").focus();
+          $("twoFaCodeInput").select();
+        } finally {
+          $("submitTwoFaBtn").disabled = false;
+        }
+      }
+      $("submitTwoFaBtn").addEventListener("click", submitTwoFactorCode);
+      $("twoFaCodeInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitTwoFactorCode();
+        } else if (e.key === "Escape") {
+          finishTwoFaPrompt(false);
+        }
+      });
+
       $("toggleMasterBtn").addEventListener("click", async () => {
         if (!state.bootstrap) return;
         const next = !state.bootstrap.settings.enabled;
@@ -857,7 +1192,11 @@
         }
       });
 
-      $("openCreateTokenBtn").addEventListener("click", () => openTokenModal(null));
+      $("openCreateTokenBtn").addEventListener("click", async () => {
+        const ok = await promptTwoFactorUnlock("新建专用 MCP 令牌");
+        if (!ok) return;
+        openTokenModal(null);
+      });
       $("closeTokenModalBtn").addEventListener("click", () => $("tokenModal").classList.remove("open"));
       $("cancelTokenModalBtn").addEventListener("click", () => $("tokenModal").classList.remove("open"));
       $("tokScopeMode").addEventListener("change", updateScopeVisibility);
@@ -902,13 +1241,13 @@
         }
         try {
           if (state.editingTokenId) {
-            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(state.editingTokenId), payload);
+            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(state.editingTokenId), payload, "保存令牌权限修改");
             $("tokenModal").classList.remove("open");
             toast("令牌权限已更新");
           } else {
-            const created = await api("POST", "/api/admin/mcp/tokens", payload);
+            const created = await api("POST", "/api/admin/mcp/tokens", payload, "新建 MCP 令牌");
             $("tokenModal").classList.remove("open");
-            showPlaintextSecret(created.plaintext);
+            showPlaintextSecret(created.plaintext, { mode: "create", name: created.token && created.token.name });
           }
           await loadAll();
         } catch (err) {
@@ -924,17 +1263,42 @@
         const tok = state.tokens.find((x) => x.id === id);
         if (!tok) return;
         try {
-          if (act === "edit") { openTokenModal(tok); return; }
+          if (act === "reveal") {
+            if (!tok.can_reveal) {
+              toast("该令牌由旧版本创建（仅存哈希），请点击「轮换」生成新 Key 后即可随时查看与复制");
+              return;
+            }
+            const ok = await promptTwoFactorUnlock("显示令牌「" + tok.name + "」的完整 Key");
+            if (!ok) return;
+            const res = await api("POST", "/api/admin/mcp/tokens/" + encodeURIComponent(id) + "/reveal", {}, "显示令牌 Key");
+            showPlaintextSecret(res.plaintext, { mode: "reveal", name: tok.name });
+            return;
+          }
+          if (act === "edit") {
+            const ok = await promptTwoFactorUnlock("编辑令牌「" + tok.name + "」");
+            if (!ok) return;
+            openTokenModal(tok);
+            return;
+          }
           if (act === "toggle") {
-            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(id), { enabled: !tok.enabled });
+            const label = (tok.enabled ? "暂停" : "恢复") + "令牌「" + tok.name + "」";
+            const ok = await promptTwoFactorUnlock(label);
+            if (!ok) return;
+            await api("PUT", "/api/admin/mcp/tokens/" + encodeURIComponent(id), { enabled: !tok.enabled }, label);
             toast(tok.enabled ? "令牌已暂停" : "令牌已恢复");
           } else if (act === "rotate") {
             if (!confirm("确认轮换令牌密钥？旧密钥将立即失效，权限与节点范围保留。")) return;
-            const res = await api("POST", "/api/admin/mcp/tokens/" + encodeURIComponent(id) + "/rotate", {});
-            showPlaintextSecret(res.plaintext);
+            const label = "轮换令牌「" + tok.name + "」密钥";
+            const ok = await promptTwoFactorUnlock(label);
+            if (!ok) return;
+            const res = await api("POST", "/api/admin/mcp/tokens/" + encodeURIComponent(id) + "/rotate", {}, label);
+            showPlaintextSecret(res.plaintext, { mode: "rotate", name: tok.name });
           } else if (act === "delete") {
             if (!confirm("确认永久吊销并删除令牌「" + tok.name + "」？该令牌将立即失效并中止进行中的传输，历史操作记录仍保留在「审计日志」中。")) return;
-            await api("DELETE", "/api/admin/mcp/tokens/" + encodeURIComponent(id));
+            const label = "删除令牌「" + tok.name + "」";
+            const ok = await promptTwoFactorUnlock(label);
+            if (!ok) return;
+            await api("DELETE", "/api/admin/mcp/tokens/" + encodeURIComponent(id), undefined, label);
             toast("令牌已吊销并删除");
           }
           await loadAll();
@@ -943,9 +1307,15 @@
         }
       });
 
-      $("closeSecretModalBtn").addEventListener("click", () => $("secretModal").classList.remove("open"));
+      $("closeSecretModalBtn").addEventListener("click", closeAndWipeSecretModal);
       $("copySecretBtn").addEventListener("click", () => {
-        navigator.clipboard.writeText($("secretPlaintext").textContent).then(() => toast("已复制明文令牌")).catch(() => {});
+        copyText($("secretPlaintext").textContent, "已复制完整令牌 Key");
+      });
+      $("copyCodexBtn").addEventListener("click", () => {
+        copyText($("codexSnippet").textContent, "已复制 Codex 配置片段");
+      });
+      $("copyClaudeBtn").addEventListener("click", () => {
+        copyText($("claudeSnippet").textContent, "已复制 Claude Code 配置片段");
       });
 
       $("reloadAuditBtn").addEventListener("click", loadAudit);
